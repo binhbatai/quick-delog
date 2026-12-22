@@ -21,6 +21,9 @@ def step(m):
 
 
 def uv_python():
+    r = subprocess.run(["uv", "python", "find", "3.11"], capture_output=True, text=True)
+    if r.returncode == 0 and r.stdout.strip() and os.path.exists(r.stdout.strip()):
+        return os.path.dirname(os.path.abspath(r.stdout.strip()))
     base = os.path.join(os.environ["APPDATA"], "uv", "python")
     c = sorted(d for d in glob.glob(os.path.join(base, "cpython-3.11.*-windows-x86_64-none")) if os.path.isdir(d))
     if not c:
@@ -29,6 +32,12 @@ def uv_python():
 
 
 def make_icon():
+    from PIL import Image
+    ico = os.path.join(BUILD, "quickdelog.ico")
+    pre = os.path.join(HERE, "logo1024.png")
+    if os.path.exists(pre):
+        Image.open(pre).convert("RGBA").save(ico, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+        return ico
     png = os.path.join(BUILD, "logo256.png")
     html = os.path.join(BUILD, "icon.html")
     svg = os.path.join(ROOT, "app", "static", "logo.svg").replace("\\", "/")
@@ -43,8 +52,6 @@ def make_icon():
             break
         time.sleep(0.5)
     time.sleep(1)
-    from PIL import Image
-    ico = os.path.join(BUILD, "quickdelog.ico")
     Image.open(png).convert("RGBA").save(ico, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     return ico
 

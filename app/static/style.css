@@ -97,6 +97,10 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
 .lz-stage img{width:100%;max-height:72vh;object-fit:contain;display:block}
 .lz-load{position:absolute;padding:6px 14px;border-radius:20px;background:#000c;color:#fff;font-size:12px}
 .src-auto-bar{background:var(--inbg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:10px;display:flex;flex-direction:column;gap:4px}
+.upd-box{margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--inbg);display:flex;flex-direction:column;gap:6px}
+.upd-notes{margin:0;padding:8px;border-radius:6px;background:var(--panel);border:1px solid var(--line);font:12px/1.45 inherit;white-space:pre-wrap;max-height:140px;overflow:auto;color:var(--muted)}
+.upd-bar{height:6px;background:var(--track);border-radius:3px;overflow:hidden}
+#updBar{height:100%;width:0;background:var(--ok);transition:width .3s}
 
 button.danger{border-color:#6a2a2e;color:#ffb3b8}button.danger:hover{background:#4a1a1e}
 .beta{font-size:9px;background:#d2a014;color:#000;border-radius:3px;padding:1px 4px;margin-left:4px;letter-spacing:.5px;vertical-align:top}

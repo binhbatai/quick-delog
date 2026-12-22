@@ -4,7 +4,7 @@ import hashlib, mimetypes, os, subprocess, threading, time
 from fastapi import FastAPI, HTTPException, Body
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from . import appsettings, capcut, claude_api, claude_bridge, color, config, jobs, project, recap, render
+from . import appsettings, capcut, claude_api, claude_bridge, color, config, jobs, project, recap, render, updater
 
 app = FastAPI(title="Quick Delog")
 
@@ -89,11 +89,30 @@ def quit_app():
 
 @app.get("/api/info")
 def info():
-    return {"app": config.APP_NAME, "version": config.APP_VERSION, "author": config.APP_AUTHOR,
+    return {"app": config.APP_NAME, "version": config.APP_VERSION, "version_label": config.APP_VERSION_LABEL,
+            "author": config.APP_AUTHOR, "repo": config.GITHUB_REPO,
             "nvenc": render.proxymod.nvenc(), "hw": render.proxymod.hw(),
             "platform": "macos" if config.IS_MAC else "windows",
             "capcut_luts": config.CAPCUT_LUTS, "user_luts": config.USER_LUTS,
             "projects_dir": config.PROJECTS}
+
+
+@app.get("/api/update/check")
+def update_check():
+    return updater.check_update()
+
+
+@app.post("/api/update/apply")
+def update_apply(body: dict = Body(default={})):
+    try:
+        return updater.start_update(mode=body.get("mode", "auto"))
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+
+
+@app.get("/api/update/status")
+def update_status():
+    return updater.status()
 
 
 @app.get("/api/projects")

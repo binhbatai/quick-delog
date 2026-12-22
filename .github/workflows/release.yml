@@ -1,0 +1,90 @@
+name: Release Quick Delog (Patch + Windows + macOS)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Phiên bản phát hành (VD: v0.9.0)"
+        required: true
+        default: "v0.9.0"
+      notes:
+        description: "Ghi chú cập nhật (tùy chọn)"
+        required: false
+        default: "Cập nhật Quick Delog"
+
+permissions:
+  contents: write
+
+jobs:
+  build-patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build quickdelog-patch.zip
+        run: python packaging/make_patch.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: patch
+          path: packaging/dist/quickdelog-patch.zip
+
+  build-mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build macOS Apple Silicon + Intel DMG
+        run: |
+          chmod +x packaging/build_mac.sh
+          bash packaging/build_mac.sh all
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-dmgs
+          path: packaging/dist/*.dmg
+
+  build-win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv, Python 3.11, and FFmpeg
+        shell: pwsh
+        run: |
+          irm https://astral.sh/uv/install.ps1 | iex
+          $env:PATH = "$env:USERPROFILE\.local\bin;$env:PATH"
+          uv python install 3.11
+          choco install ffmpeg-full -y --no-progress
+      - name: Build Windows Setup.exe
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:USERPROFILE\.local\bin;C:\ProgramData\chocolatey\bin;$env:PATH"
+          $py = (uv python find 3.11)
+          uv pip install --python $py pillow
+          & $py packaging/build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win-setup
+          path: packaging/dist/*.exe
+
+  publish-release:
+    needs: [build-patch, build-mac, build-win]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          NOTES="${{ inputs.notes || 'Phát hành Quick Delog' }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-files/* --clobber
+          else
+            gh release create "$TAG" release-files/* --title "Quick Delog $TAG" --notes "$NOTES"
+          fi

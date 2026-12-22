@@ -239,8 +239,21 @@
               <div class="small">Delog &amp; chọn cảnh footage sự kiện</div>
               <div class="small muted">BY <b>MEDIA THÁI BÌNH</b></div>
               <div class="small muted" id="aboutVer"></div></div></div>
-          <div class="row"><button id="quitApp" class="ghost danger">Tắt Quick Delog</button>
-            <span class="muted small">Tắt hẳn app chạy nền. Mở lại bằng biểu tượng Quick Delog.</span></div>
+          <div class="row" style="margin-top:10px">
+            <button id="btnCheckUpd" class="primary">↻ Kiểm tra cập nhật</button>
+            <button id="quitApp" class="ghost danger">Tắt Quick Delog</button>
+          </div>
+          <div id="updBox" class="upd-box hide">
+            <div id="updMsg" class="small"></div>
+            <pre id="updNotes" class="upd-notes hide"></pre>
+            <div id="updBarWrap" class="upd-bar hide"><div id="updBar"></div></div>
+            <div class="row" id="updActs" style="margin-top:6px">
+              <button id="btnDoUpd" class="primary hide">⬇ Cập nhật ngay</button>
+              <button id="btnDlInst" class="ghost hide">Tải bộ cài đầy đủ</button>
+              <a id="updLink" class="small gosettings hide" target="_blank" rel="noopener">Xem trên GitHub ↗</a>
+            </div>
+          </div>
+          <div class="muted small" style="margin-top:6px">Tắt hẳn app chạy nền bằng nút "Tắt Quick Delog".</div>
         </div>
         <div class="box wide">
           <h3>Kết nối AI (Claude / Antigravity) <span class="pill">tuỳ chọn</span></h3>

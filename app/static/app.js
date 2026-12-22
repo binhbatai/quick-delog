@@ -697,6 +697,79 @@ $("#quitApp").onclick = async () => {
   await api("/api/quit", {});
   document.body.innerHTML = `<div style="padding:60px;text-align:center"><h2>${T("Quick Delog đã tắt.")}</h2><p class="muted">${T("Mở lại bằng biểu tượng Quick Delog trên Desktop.")}</p></div>`;
 };
+// ---------------- cap nhat tu dong tu GitHub Releases
+let UPD_INFO = null;
+const fmtSize = b => !b ? "" : b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.round(b / 1024) + " KB";
+$("#btnCheckUpd").onclick = async () => {
+  const box = $("#updBox"), msg = $("#updMsg"), notes = $("#updNotes");
+  box.classList.remove("hide"); notes.classList.add("hide");
+  $("#btnDoUpd").classList.add("hide"); $("#btnDlInst").classList.add("hide");
+  $("#updLink").classList.add("hide"); $("#updBarWrap").classList.add("hide");
+  msg.className = "small muted"; msg.textContent = "Đang kiểm tra bản mới trên GitHub…";
+  try {
+    const r = await api("/api/update/check");
+    UPD_INFO = r;
+    if (!r.ok) { msg.className = "small err-msg"; msg.textContent = r.msg || "Không kiểm tra được."; return; }
+    if (r.url) { $("#updLink").href = r.url; $("#updLink").classList.remove("hide"); }
+    if (r.no_release) { msg.className = "small muted"; msg.textContent = r.msg; return; }
+    if (!r.has_update) {
+      msg.className = "small ok-msg";
+      msg.textContent = `✓ Bạn đang dùng bản mới nhất (v${r.current}).`;
+      return;
+    }
+    msg.className = "small ok-msg";
+    msg.textContent = `✦ Có bản mới: v${r.latest} (hiện tại v${r.current})`;
+    if (r.notes) { notes.textContent = r.notes; notes.classList.remove("hide"); }
+    if (r.can_hot_update && r.patch_asset) {
+      $("#btnDoUpd").textContent = `⬇ Cập nhật nhanh (${fmtSize(r.patch_asset.size)})`;
+      $("#btnDoUpd").classList.remove("hide");
+      if (r.installer_asset) {
+        $("#btnDlInst").textContent = `Tải bộ cài (${fmtSize(r.installer_asset.size)})`;
+        $("#btnDlInst").classList.remove("hide");
+      }
+    } else if (r.installer_asset) {
+      $("#btnDoUpd").textContent = `⬇ Tải & mở bộ cài (${fmtSize(r.installer_asset.size)})`;
+      $("#btnDoUpd").classList.remove("hide");
+    } else {
+      msg.textContent += " — chưa có tệp cài đặt đính kèm, bấm Xem trên GitHub.";
+    }
+  } catch (e) {
+    msg.className = "small err-msg"; msg.textContent = "Không kiểm tra được bản cập nhật.";
+  }
+};
+async function runUpdate(mode) {
+  const msg = $("#updMsg"), bw = $("#updBarWrap"), bar = $("#updBar");
+  $("#btnDoUpd").disabled = true; $("#btnDlInst").disabled = true; $("#btnCheckUpd").disabled = true;
+  bw.classList.remove("hide"); bar.style.width = "5%";
+  msg.className = "small muted"; msg.textContent = "Đang tải bản cập nhật…";
+  try {
+    await api("/api/update/apply", {mode});
+    while (true) {
+      const s = await api("/api/update/status");
+      bar.style.width = Math.round((s.progress || 0) * 100) + "%";
+      msg.className = "small " + (s.error ? "err-msg" : s.done ? "ok-msg" : "muted");
+      msg.textContent = s.error || s.msg;
+      if (s.restart) {
+        // cho server khoi dong lai xong roi tu F5
+        for (let i = 0; i < 40; i++) {
+          await new Promise(r => setTimeout(r, 800));
+          try {
+            const inf = await fetch("/api/info", {cache: "no-store"}).then(x => x.ok ? x.json() : null);
+            if (inf && inf.version) { location.reload(); return; }
+          } catch {}
+        }
+        msg.textContent = "Đã cập nhật xong — hãy bấm F5 để tải lại trang.";
+        break;
+      }
+      if (!s.running) break;
+      await new Promise(r => setTimeout(r, 400));
+    }
+  } finally {
+    $("#btnDoUpd").disabled = false; $("#btnDlInst").disabled = false; $("#btnCheckUpd").disabled = false;
+  }
+}
+$("#btnDoUpd").onclick = () => runUpdate("auto");
+$("#btnDlInst").onclick = () => runUpdate("installer");
 $("#runSelect").onclick = () => runClaude("select");
 $("#runRecap").onclick = () => runClaude("recap");
 
@@ -722,6 +795,6 @@ function toast(m) { $("#jobMsg").textContent = m; }
   S = await api("/api/settings"); applySettings(); renderSettings();
   const i = await api("/api/info");
   $("#nvenc").textContent = i.hw === "videotoolbox" ? "Apple GPU ✓" : i.nvenc ? "GPU NVENC ✓" : "CPU encode";
-  $("#aboutVer").textContent = `${i.app} · ${i.version} · ${i.author}`;
+  $("#aboutVer").textContent = `${i.app} · v${i.version} (${i.version_label || "Beta"}) · ${i.author}`;
   await loadProjects(); if (cur) poll();
 })();
