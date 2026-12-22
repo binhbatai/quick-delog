@@ -68,7 +68,7 @@ static class Setup {
             string menu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), APP);
             Directory.CreateDirectory(menu);
             Shortcut(Path.Combine(menu, APP + ".lnk"), target, dir);
-            Shortcut(Path.Combine(menu, "Gỡ cài đặt Quick Delog.lnk"), Path.Combine(dir, "Go cai dat.bat"), dir);
+            Shortcut(Path.Combine(menu, "Uninstall Quick Delog.lnk"), Path.Combine(dir, "Go cai dat.bat"), dir);
         }
         report(100, "Xong");
     }
