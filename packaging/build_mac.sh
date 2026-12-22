@@ -9,6 +9,7 @@
 #   bash packaging/build_mac.sh x86_64   # Chỉ build Intel
 
 set -euo pipefail
+trap 'echo "::error::build_mac.sh failed at line $LINENO: $BASH_COMMAND"' ERR
 
 TARGET="${1:-all}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -33,6 +34,11 @@ if ! command -v uv >/dev/null 2>&1; then
   curl -LsSf https://astral.sh/uv/install.sh | sh
   export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 fi
+
+# Dam bao co Python 3.11 cua may host de uv pip install --target luon chay on dinh
+uv python install 3.11
+HOST_PY="$(uv python find 3.11)"
+log "Host Python: $HOST_PY"
 
 mkdir -p "$BUILD" "$CACHE" "$DIST"
 
@@ -71,7 +77,8 @@ fetch_ffmpeg() {
     if [[ ! -x "$cdir/$bin" ]]; then
       log "Tai $bin ($arch)..."
       local z="$cdir/${bin}.zip"
-      curl -fL --retry 3 "https://ffmpeg.martin-riedl.de/redirect/latest/macos/${riedl_arch}/release/${bin}.zip" -o "$z"
+      curl -fL --retry 3 "https://ffmpeg.martin-riedl.de/redirect/latest/macos/${riedl_arch}/release/${bin}.zip" -o "$z" \
+        || curl -fL --retry 3 "https://ffmpeg.martin-riedl.de/redirect/latest/macos/${riedl_arch}/snapshot/${bin}.zip" -o "$z"
       unzip -oq "$z" -d "$cdir"
       rm -f "$z"
       chmod +x "$cdir/$bin"
@@ -137,7 +144,7 @@ build_arch() {
   local site_dir="$res/python/lib/python3.11/site-packages"
   mkdir -p "$site_dir"
   log "[$arch] Cai thu vien Python (${uv_plat})..."
-  uv pip install --target "$site_dir" --python-version 3.11 --python-platform "$uv_plat" --no-progress "${DEPS[@]}"
+  uv pip install --python "$HOST_PY" --target "$site_dir" --python-version 3.11 --python-platform "$uv_plat" --no-progress "${DEPS[@]}"
 
   # Chep ffmpeg + ffprobe dung kien truc
   fetch_ffmpeg "$arch"
@@ -155,7 +162,7 @@ build_arch() {
   <key>CFBundleName</key><string>Quick Delog</string>
   <key>CFBundleDisplayName</key><string>Quick Delog</string>
   <key>CFBundleIdentifier</key><string>com.mediathaibinh.quickdelog</string>
-  <key>CFBundleVersion</key><string>0.9.0</string>
+  <key>CFBundleVersion</key><string>0.9.1</string>
   <key>CFBundleShortVersionString</key><string>Ver Beta (${arch})</string>
   <key>CFBundleExecutable</key><string>QuickDelog</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -205,8 +212,9 @@ osascript -e 'display alert "Quick Delog không khởi động được" message
 LAUNCHER
   chmod +x "$macos/QuickDelog" "$res/python/bin/python3" "$res/python/bin/python3.11" 2>/dev/null || true
 
-  # Xoa thuoc tinh quarantine + ky ad-hoc (bat buoc de chay on dinh tren Apple Silicon)
+  # Dam bao file trong .app ghi duoc, xoa quarantine + ky ad-hoc (bat buoc tren Apple Silicon)
   log "[$arch] Ky ad-hoc (codesign)..."
+  chmod -R u+w "$app"
   xattr -cr "$app" || true
   codesign --force --deep --sign - "$app"
 
