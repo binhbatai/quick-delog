@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Phiên bản phát hành (VD: v0.9.0)"
+        description: "Phiên bản phát hành (VD: v0.9.1)"
         required: true
-        default: "v0.9.0"
+        default: "v0.9.1"
       notes:
         description: "Ghi chú cập nhật (tùy chọn)"
         required: false
-        default: "Cập nhật Quick Delog"
+        default: "Phát hành Quick Delog - BY MEDIA THÁI BÌNH"
 
 permissions:
   contents: write
@@ -34,7 +34,7 @@ jobs:
           path: packaging/dist/quickdelog-patch.zip
 
   build-mac:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Build macOS Apple Silicon + Intel DMG
@@ -50,17 +50,22 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install uv, Python 3.11, and FFmpeg
+      - name: Install uv, Python 3.11, and standalone FFmpeg
         shell: pwsh
         run: |
           irm https://astral.sh/uv/install.ps1 | iex
           $env:PATH = "$env:USERPROFILE\.local\bin;$env:PATH"
           uv python install 3.11
-          choco install ffmpeg-full -y --no-progress
+          $ffZip = "$env:TEMP\ffmpeg.zip"
+          $ffDir = "$env:TEMP\ffmpeg_extract"
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $ffZip
+          Expand-Archive -Path $ffZip -DestinationPath $ffDir -Force
+          $bin = (Get-ChildItem -Path $ffDir -Filter "ffmpeg.exe" -Recurse | Select-Object -First 1).DirectoryName
+          "FFMPEG_DIR=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Build Windows Setup.exe
         shell: pwsh
         run: |
-          $env:PATH = "$env:USERPROFILE\.local\bin;C:\ProgramData\chocolatey\bin;$env:PATH"
+          $env:PATH = "$env:USERPROFILE\.local\bin;$env:PATH"
           uv run --python 3.11 --with pillow packaging/build.py
       - uses: actions/upload-artifact@v4
         with:
@@ -69,18 +74,20 @@ jobs:
 
   publish-release:
     needs: [build-patch, build-mac, build-win]
+    if: always() && (needs.build-patch.result == 'success' || needs.build-win.result == 'success' || needs.build-mac.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: release-files
           merge-multiple: true
-      - name: Create GitHub Release
+      - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ inputs.tag || github.ref_name }}"
-          NOTES="${{ inputs.notes || 'Phát hành Quick Delog' }}"
+          NOTES="${{ inputs.notes || 'Phát hành Quick Delog - BY MEDIA THÁI BÌNH' }}"
+          ls -lh release-files/
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-files/* --clobber
           else

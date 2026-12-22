@@ -21,14 +21,14 @@ def step(m):
 
 
 def uv_python():
-    r = subprocess.run(["uv", "python", "find", "3.11"], capture_output=True, text=True)
+    base = os.path.join(os.environ.get("APPDATA", ""), "uv", "python")
+    c = sorted(d for d in glob.glob(os.path.join(base, "cpython-3.11.*-windows-x86_64-none")) if os.path.isdir(d))
+    if c:
+        return c[-1]
+    r = subprocess.run(["uv", "python", "find", "--managed-python", "--no-project", "3.11"], capture_output=True, text=True)
     if r.returncode == 0 and r.stdout.strip() and os.path.exists(r.stdout.strip()):
         return os.path.dirname(os.path.abspath(r.stdout.strip()))
-    base = os.path.join(os.environ["APPDATA"], "uv", "python")
-    c = sorted(d for d in glob.glob(os.path.join(base, "cpython-3.11.*-windows-x86_64-none")) if os.path.isdir(d))
-    if not c:
-        sys.exit("Khong thay Python 3.11 cua uv (uv python install 3.11)")
-    return c[-1]
+    sys.exit("Khong thay Python 3.11 cua uv (uv python install 3.11)")
 
 
 def make_icon():
@@ -127,11 +127,16 @@ def main():
                     "--no-progress", "--compile-bytecode"] + DEPS, check=True)
 
     step("Chep ffmpeg")
-    ff = shutil.which("ffmpeg")
+    ff_dir = os.environ.get("FFMPEG_DIR")
+    if not ff_dir or not os.path.exists(os.path.join(ff_dir, "ffmpeg.exe")):
+        ff = shutil.which("ffmpeg")
+        if not ff:
+            sys.exit("Khong tim thay ffmpeg.exe")
+        ff_dir = os.path.dirname(ff)
     os.makedirs(os.path.join(STAGE, "ffmpeg"))
     for exe in ("ffmpeg.exe", "ffprobe.exe"):
-        shutil.copy2(os.path.join(os.path.dirname(ff), exe), os.path.join(STAGE, "ffmpeg", exe))
-    lic = os.path.join(os.path.dirname(os.path.dirname(ff)), "LICENSE")
+        shutil.copy2(os.path.join(ff_dir, exe), os.path.join(STAGE, "ffmpeg", exe))
+    lic = os.path.join(os.path.dirname(ff_dir), "LICENSE")
     if os.path.exists(lic):
         shutil.copy2(lic, os.path.join(STAGE, "ffmpeg", "LICENSE.txt"))
 
