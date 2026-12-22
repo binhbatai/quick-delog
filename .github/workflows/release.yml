@@ -34,7 +34,7 @@ jobs:
           path: packaging/dist/quickdelog-patch.zip
 
   build-mac:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Build macOS Apple Silicon + Intel DMG
@@ -61,9 +61,7 @@ jobs:
         shell: pwsh
         run: |
           $env:PATH = "$env:USERPROFILE\.local\bin;C:\ProgramData\chocolatey\bin;$env:PATH"
-          $py = (uv python find 3.11)
-          uv pip install --python $py pillow
-          & $py packaging/build.py
+          uv run --python 3.11 --with pillow packaging/build.py
       - uses: actions/upload-artifact@v4
         with:
           name: win-setup
