@@ -93,7 +93,7 @@ def heuristic_log_check(path, t=2.0):
     import numpy as np
     r = subprocess.run([config.FFMPEG, "-v", "error", "-ss", str(t), "-i", path, "-frames:v", "1",
                         "-vf", "scale=320:-2", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                       capture_output=True)
+                       capture_output=True, **config.NO_WIN)
     if not r.stdout:
         return None
     a = np.frombuffer(r.stdout, np.uint8).astype(np.float32) / 255.0

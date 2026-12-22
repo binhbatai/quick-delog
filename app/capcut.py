@@ -64,7 +64,7 @@ def capcut_running():
         if config.IS_MAC:
             r = subprocess.run(["pgrep", "-x", "CapCut"], capture_output=True)
             return r.returncode == 0
-        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq CapCut.exe"], capture_output=True, text=True).stdout
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq CapCut.exe"], capture_output=True, text=True, **config.NO_WIN).stdout
         return "CapCut.exe" in out
     except Exception:
         return False

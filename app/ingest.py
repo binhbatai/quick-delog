@@ -7,7 +7,7 @@ from . import config, color
 def probe(path):
     r = subprocess.run([config.FFPROBE, "-v", "error", "-probesize", "1000000", "-analyzeduration", "0",
                         "-show_format", "-show_streams", "-of", "json", path],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", **config.NO_WIN)
     try:
         return json.loads(r.stdout or "{}")
     except json.JSONDecodeError:
