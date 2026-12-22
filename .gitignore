@@ -1,0 +1,18 @@
+# Môi trường & cache Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Dữ liệu người dùng & API key (KHÔNG đẩy lên GitHub)
+app_settings.json
+projects/
+logs/
+luts/*.cube
+
+# Thư mục build nặng (file cài đặt đăng ở mục Releases)
+packaging/build/
+packaging/dist/
+
+# File rác hệ điều hành
+.DS_Store
+Thumbs.db

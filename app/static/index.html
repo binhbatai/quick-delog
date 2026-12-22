@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Quick Delog — delog &amp; chọn cảnh footage sự kiện</title>
+<link rel="icon" type="image/svg+xml" href="/static/logo.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><img src="/static/logo.svg" alt=""><span>Quick <b>Delog</b></span><small>BY MEDIA THÁI BÌNH</small></div>
+  <select id="projSel"></select>
+  <button id="newProj" class="ghost">+ Sự kiện mới</button>
+  <div class="spacer"></div>
+  <span id="nvenc" class="pill"></span>
+</header>
+
+<div class="layout">
+  <nav id="steps">
+    <a data-page="footage" class="on"><i>1</i>Footage</a>
+    <a data-page="color"><i>2</i>Màu &amp; LUT</a>
+    <a data-page="select"><i>3</i>Chọn cảnh</a>
+    <a data-page="recap"><i>4</i>Recap AI <sup class="beta">BETA</sup></a>
+    <a data-page="export"><i>5</i>Xuất</a>
+    <div class="navsp"></div>
+    <a data-page="settings" class="navset"><i>⚙</i>Cài đặt</a>
+  </nav>
+
+  <main>
+    <!-- 1 FOOTAGE -->
+    <section id="page-footage" class="page on">
+      <div class="row head">
+        <h2>Footage</h2>
+        <span id="footSelCount" class="pill"></span>
+        <div class="spacer"></div>
+        <button id="clearSrc" class="ghost danger" title="Xóa các video đã tích chọn khỏi sự kiện (file gốc không bị xóa)">Xóa Video</button>
+        <button id="importBtn" title="Chọn 1 hoặc nhiều video (giữ Ctrl / Shift để chọn nhiều)">Import</button>
+        <button data-run="proxy">Tạo proxy</button>
+        <button data-run="analyze">Phân tích</button>
+        <button data-run="all">▶ Chạy tất cả</button>
+        <button id="addLutBtn" class="primary" title="Chuyển các video đã tích chọn sang bước Màu & LUT">ADD LUT →</button>
+      </div>
+      <div id="sources" class="chips"></div>
+      <div class="split">
+        <div class="tablewrap"><table id="clips"><thead><tr>
+          <th class="chkcol"><input type="checkbox" id="chkAllClips" title="Chọn / bỏ chọn tất cả"></th>
+          <th>Giờ quay</th><th>Clip</th><th>Máy</th><th>Định dạng</th><th>Dài</th><th>Gamma</th><th>Trạng thái</th>
+        </tr></thead><tbody></tbody></table></div>
+        <div class="viewer">
+          <video id="player" controls playsinline></video>
+          <div id="clipInfo" class="muted small">Chọn một clip để xem file gốc.</div>
+          <canvas id="qchart" width="420" height="80"></canvas>
+          <div class="legend small"><span class="lq">chất lượng</span> <span class="ls">rung</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2 MAU -->
+    <section id="page-color" class="page">
+      <div class="row head">
+        <h2>Màu &amp; LUT</h2>
+        <div class="spacer"></div>
+        <label class="chk"><input type="checkbox" id="optDelog"> Delog (áp LUT cho footage log)</label>
+        <label class="chk"><input type="checkbox" id="optProxyLut"> Nướng LUT vào proxy</label>
+        <button data-run="proxy" data-force="1">Tạo lại proxy</button>
+      </div>
+      <div class="row usebar">
+        <span id="useCount" class="pill"></span>
+        <button id="useAll" class="ghost">Tick tất cả</button>
+        <button id="useNone" class="ghost">Bỏ tick tất cả</button>
+        <div class="spacer"></div>
+        <button id="clearUnused" class="danger" title="Loại các clip bỏ tick khỏi sự kiện (file gốc không bị xóa)">Clear SRC không dùng</button>
+        <button id="toSelect" class="primary">Đưa clip đã tick sang Chọn cảnh →</button>
+      </div>
+      <p class="muted small">App tự đọc metadata (XML của Sony, tag của Canon/DJI/Apple…) để nhận ra S-Log3, HLG, C-Log, D-Log…
+        rồi đề xuất LUT ★. Nhấp vào ảnh clip để phóng to xem màu rõ hơn (nhấp ra ngoài để quay về). LUT lấy từ thư mục LUT của CapCut và thư mục <code>EventCut\luts</code>.
+        Trong project CapCut, LUT được gắn vào từng clip nên vẫn tắt hoặc đổi được.</p>
+      <div id="cams"></div>
+    </section>
+
+    <!-- 3 CHON CANH -->
+    <section id="page-select" class="page">
+      <div class="row head">
+        <h2>Chọn cảnh</h2>
+        <div class="seg" id="smode"><a data-m="manual" class="on">✂ Thủ công</a><a data-m="claude">✦ Claude tự cắt</a></div>
+        <div class="spacer"></div>
+        <span id="selCount" class="pill"></span>
+      </div>
+
+      <div id="manualPane">
+        <div class="row usebar">
+          <span id="mInfo" class="pill"></span>
+          <span class="muted small">Bấm vào clip → kéo 2 đầu thanh cắt → <b>＋ Thêm đoạn</b>. Một clip có thể cắt nhiều đoạn.</span>
+          <div class="spacer"></div>
+          <button id="mProxy" class="ghost">Tạo proxy còn thiếu</button>
+        </div>
+        <div id="mclips" class="clipgrid big"></div>
+      </div>
+
+      <div id="claudePane">
+        <div class="row usebar">
+          <span id="cInfo" class="pill"></span>
+          <span class="muted small">Bước 1: app tạo proxy + phân tích (cắt đầu rung, gom cảnh giống nhau) cho các clip đã tick.</span>
+          <div class="spacer"></div>
+          <button id="cPrep" class="primary">Phân tích clip đã tick</button>
+        </div>
+        <div class="claude cl-only" id="cBox">
+          <div><b id="cBoxTitle">Bước 2 · Claude chọn cảnh</b>
+            <div class="muted small cl-hint-code" id="cHintCode">Copy lệnh, dán vào Claude Code. Claude xem ảnh tổng hợp rồi ghi kết quả; xong bấm “Nạp kết quả Claude”.</div>
+            <div class="muted small cl-hint-run" id="cHintRun">App gửi ảnh tổng hợp + chỉ số cho Claude, Claude chọn cảnh đẹp nhất và gắn nhãn; kết quả tự nạp.</div></div>
+          <code id="cmdSelect" class="cmd cl-copy"></code>
+          <button id="copySelect" class="ghost cl-copy">Copy lệnh</button>
+          <button id="loadClaude" class="cl-copy">Nạp kết quả AI</button>
+          <button id="runSelect" class="primary cl-run">✦ Chạy AI chọn cảnh</button>
+        </div>
+        <p class="muted small cl-off-note">Không dùng AI: app giữ các cảnh “tự chọn” (đẹp nhất mỗi nhóm cảnh giống nhau). Bật Claude hoặc Antigravity trong <a class="gosettings">Cài đặt</a> nếu cần.</p>
+        <div class="row" style="margin-bottom:8px">
+          <div class="seg" id="filt">
+            <a data-f="keep" class="on">Đang giữ</a><a data-f="pick">Tự chọn</a><a data-f="dup">Trùng</a>
+            <a data-f="reject">Loại</a><a data-f="all">Tất cả</a>
+          </div>
+        </div>
+      </div>
+
+      <h3 id="cutsTitle" style="margin-top:14px">Các đoạn đã cắt</h3>
+      <div id="summary" class="muted small"></div>
+      <div id="cands" class="grid"></div>
+    </section>
+
+    <!-- 4 RECAP -->
+    <section id="page-recap" class="page">
+      <div class="row head"><h2>Recap AI <sup class="beta">BETA</sup></h2><div class="spacer"></div>
+        <span id="recapSrc" class="pill"></span></div>
+      <p class="warn small">Tính năng thử nghiệm, đang tiếp tục hoàn thiện. Dùng để dựng nháp nhanh, chưa thay được bản dựng tay.</p>
+      <div class="form">
+        <label>Tiêu đề <input id="rTitle"></label>
+        <label>Dòng phụ <input id="rSub" placeholder="Ngày · Địa điểm"></label>
+        <label>Thời lượng (giây) <input id="rDur" type="number" min="10" max="300"></label>
+        <label>Khung hình <select id="rAspect"><option>16:9</option><option>9:16</option><option>1:1</option><option>4:5</option></select></label>
+        <label>Nhạc <span class="pick"><input id="rMusic"><button class="ghost" data-pickfile="rMusic" data-types="audio">…</button></span></label>
+        <label>Logo kết (PNG) <span class="pick"><input id="rLogo"><button class="ghost" data-pickfile="rLogo" data-types="image">…</button></span></label>
+        <label class="chk"><input type="checkbox" id="rBeat"> Cắt theo nhịp nhạc</label>
+        <label class="chk cl-only"><input type="checkbox" id="rUseClaude"> Dùng kịch bản của Claude (nếu có)</label>
+        <button id="saveRecap" class="primary">Lưu &amp; xem trước</button>
+      </div>
+      <div class="claude cl-only">
+        <div><b id="rBoxTitle">AI viết kịch bản recap</b>
+          <div class="muted small" id="rHint">AI đọc các cảnh đã giữ, viết kịch bản (mở → đón khách → khoảnh khắc chính → soundbite → trao giải → kết).
+            Không có kịch bản này thì app tự dựng theo điểm chất lượng.</div></div>
+        <code id="cmdRecap" class="cmd cl-copy"></code>
+        <button id="copyRecap" class="ghost cl-copy">Copy lệnh</button>
+        <button id="loadClaude2" class="cl-copy">Nạp kết quả AI</button>
+        <button id="runRecap" class="primary cl-run">✦ Chạy AI viết kịch bản</button>
+      </div>
+      <div id="recapList" class="strip"></div>
+    </section>
+
+    <!-- 5 XUAT -->
+    <section id="page-export" class="page">
+      <div class="row head"><h2>Xuất</h2><div class="spacer"></div>
+        <div class="seg" id="which"><a data-w="delog" class="on">Delog (nguyên clip)</a><a data-w="selects">Dải cảnh đã chọn</a><a data-w="recap">Recap <sup class="beta">BETA</sup></a></div>
+      </div>
+      <div class="cols">
+        <div class="box">
+          <h3>Xuất video (giống CapCut)</h3>
+          <div class="src-auto-bar">
+            <label class="chk"><input type="checkbox" id="eAutoSrc"> <b>Tự động khớp thông số file gốc (H.264 · MP4)</b></label>
+            <div id="srcExportInfo" class="small muted"></div>
+          </div>
+          <div class="form two">
+            <label>Độ phân giải <select id="eRes"><option value="source">Theo file gốc</option><option>480p</option><option>720p</option><option>1080p</option><option>2K</option><option>4K</option></select></label>
+            <label>Tốc độ khung hình <select id="eFps"><option value="source">Theo file gốc</option><option>24</option><option>25</option><option>30</option><option>50</option><option>60</option></select></label>
+            <label>Tốc độ bit <select id="eBr"><option value="source">Theo file gốc</option><option value="low">Thấp</option><option value="recommended">Đề xuất</option><option value="high">Cao hơn</option><option value="custom">Tùy chỉnh…</option></select></label>
+            <label>Mbps <input id="eBrC" type="number" min="1" max="200" placeholder="tự"></label>
+            <label>Mã hóa <select id="eCodec"><option value="h264">H.264</option><option value="hevc">HEVC</option><option value="av1">AV1</option></select></label>
+            <label>Định dạng <select id="eFmt"><option>mp4</option><option>mov</option></select></label>
+            <label id="eAspectL">Khung (dải cảnh) <select id="eAspect"><option>16:9</option><option>9:16</option><option>1:1</option><option>4:5</option></select></label>
+            <label>Nguồn <select id="eSrc"><option value="original">File gốc (chất lượng cao)</option><option value="proxy">Proxy (xuất nháp nhanh)</option></select></label>
+          </div>
+          <div id="delogOpts" class="delog-opts">
+            <div class="row"><b>Delog</b><span id="delogN" class="muted small"></span></div>
+            <label class="chk"><input type="radio" name="dmode" value="each" checked> Xuất từng video — tên giống file gốc + <code>_delog</code></label>
+            <label class="chk"><input type="radio" name="dmode" value="merge"> Gom tất cả clip thành 1 video (theo giờ quay)</label>
+            <label class="col">Thư mục xuất <span class="pick"><input id="dOut" placeholder="mặc định: thư mục renders của sự kiện">
+              <button class="ghost" id="pickOut">…</button></span></label>
+          </div>
+          <button id="mp4" class="primary">Xuất video</button>
+          <div id="outputs" class="small"></div>
+        </div>
+        <div class="box">
+          <h3>Project CapCut</h3>
+          <div class="seg" id="ccMode" style="margin-bottom:10px;width:fit-content">
+            <a data-m="existing" class="on">Project có sẵn</a>
+            <a data-m="new">＋ Tạo project mới</a>
+          </div>
+          <div id="ccExistPane">
+            <p class="muted small">Chọn project CapCut có sẵn rồi <b>đóng hẳn CapCut</b> trước khi ghi (có bản sao lưu <code>draft_content.before-eventcut-*.json</code>).</p>
+            <label>Project <select id="ccProj"></select></label>
+            <label>Timeline <select id="ccTl"></select></label>
+            <div class="row" style="margin-top:8px">
+              <button id="ccRefresh" class="ghost">↻ Làm mới</button>
+              <button id="ccWrite" class="primary">Ghi vào CapCut</button>
+            </div>
+          </div>
+          <div id="ccNewPane" style="display:none">
+            <p class="muted small">App tự tạo project CapCut mới (kèm <code>Timeline 01</code>) và ghi timeline vào ngay. Nhớ <b>đóng hẳn CapCut</b> trước khi tạo/ghi.</p>
+            <label>Tên project CapCut mới <input id="ccNewName" placeholder="VD: Gala 5 năm - Delog"></label>
+            <div class="row" style="margin-top:8px">
+              <button id="ccCreateOnly" class="ghost">Chỉ tạo project trống</button>
+              <button id="ccCreateWrite" class="primary">＋ Tạo &amp; Ghi vào CapCut</button>
+            </div>
+          </div>
+          <div id="ccWarn" class="warn small"></div>
+        </div>
+      </div>
+    </section>
+    <!-- CAI DAT -->
+    <section id="page-settings" class="page">
+      <div class="row head"><h2>Cài đặt</h2><div class="spacer"></div>
+        <span class="muted small">Áp dụng cho máy này, mọi sự kiện</span></div>
+      <div class="setgrid">
+        <div class="box">
+          <h3>Giao diện</h3>
+          <div class="setrow"><span>Chủ đề</span>
+            <div class="seg" id="sTheme"><a data-v="crimson">Đỏ đô</a><a data-v="graphite">Xám than</a><a data-v="light">Sáng</a></div></div>
+          <div class="setrow"><span>Cỡ chữ</span>
+            <div class="seg" id="sFont"><a data-v="small">Nhỏ</a><a data-v="normal">Vừa</a><a data-v="large">Lớn</a></div></div>
+        </div>
+        <div class="box">
+          <h3>Ngôn ngữ</h3>
+          <div class="setrow"><span>Ngôn ngữ giao diện</span>
+            <div class="seg" id="sLang"><a data-v="vi">Tiếng Việt</a><a data-v="en">English</a></div></div>
+        </div>
+        <div class="box">
+          <h3>Giới thiệu</h3>
+          <div class="about"><img src="/static/logo.svg" alt="">
+            <div><b>Quick Delog</b> <span class="beta">VER BETA</span>
+              <div class="small">Delog &amp; chọn cảnh footage sự kiện</div>
+              <div class="small muted">BY <b>MEDIA THÁI BÌNH</b></div>
+              <div class="small muted" id="aboutVer"></div></div></div>
+          <div class="row"><button id="quitApp" class="ghost danger">Tắt Quick Delog</button>
+            <span class="muted small">Tắt hẳn app chạy nền. Mở lại bằng biểu tượng Quick Delog.</span></div>
+        </div>
+        <div class="box wide">
+          <h3>Kết nối AI (Claude / Antigravity) <span class="pill">tuỳ chọn</span></h3>
+          <p class="muted small">Quick Delog chạy đầy đủ không cần AI: delog, chọn cảnh thủ công, tự chọn cảnh bằng phân tích của app,
+            xuất MP4 và CapCut. Kết nối Claude hoặc Antigravity chỉ giúp chọn cảnh và viết kịch bản recap thông minh hơn.</p>
+          <div class="modes" id="sMode">
+            <label class="mode"><input type="radio" name="cmode" value="off">
+              <b>Không dùng AI</b><span class="muted small">Ẩn mọi nút AI. Phù hợp cho nhân viên chỉ cần delog và cắt.</span></label>
+            <label class="mode"><input type="radio" name="cmode" value="antigravity">
+              <b>Antigravity</b><span class="muted small">Copy lệnh dán vào Antigravity (App/IDE/CLI) hoặc tự chạy qua lệnh <code>agy</code>. Dùng tài khoản Google Antigravity.</span></label>
+            <label class="mode"><input type="radio" name="cmode" value="code">
+              <b>Claude Code</b><span class="muted small">Copy lệnh dán vào Claude Code (cần tài khoản Claude Pro/Max/Team). Không tốn phí API.</span></label>
+            <label class="mode"><input type="radio" name="cmode" value="api">
+              <b>Claude API</b><span class="muted small">App gửi thẳng cho Claude bằng API key, bấm một nút là xong. Tính phí theo lượng dùng.</span></label>
+          </div>
+          <div id="setAgy" class="subset">
+            <div id="agyInfo" class="small"></div>
+            <label class="chk"><input type="checkbox" id="sAgyAuto"> Tự chạy Antigravity CLI (<code>agy</code>) từ app (không cần copy lệnh)</label>
+          </div>
+          <div id="setCode" class="subset">
+            <div id="cliInfo" class="small"></div>
+            <label class="chk"><input type="checkbox" id="sCodeAuto"> Tự chạy Claude Code từ app (không cần copy lệnh)</label>
+          </div>
+          <div id="setApi" class="subset">
+            <label>Model <select id="sModel"></select></label>
+            <label>API key <span class="pick"><input id="sKey" type="password" placeholder="sk-ant-…" autocomplete="off">
+              <button id="sKeySave" class="ghost">Lưu key</button><button id="sKeyClear" class="ghost danger">Xóa key</button></span></label>
+            <div id="keyInfo" class="small muted"></div>
+            <p class="muted small">Lấy key tại console.anthropic.com → API Keys. Key chỉ lưu trên máy này (file app_settings.json), không hiển thị lại.
+              Máy đã đăng nhập bằng <code>ant auth login</code> hoặc có biến ANTHROPIC_API_KEY thì có thể để trống.</p>
+          </div>
+          <div class="row"><button id="sTest" class="primary">Kiểm tra kết nối</button><span id="sTestMsg" class="small"></span></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<footer>
+  <div id="jobTask"></div>
+  <div class="bar"><div id="jobBar"></div></div>
+  <div id="jobMsg" class="muted small"></div>
+  <span class="credit small muted">Quick Delog · Ver Beta · Phát triển bởi Media Thái Bình</span>
+  <a id="logBtn" class="small">nhật ký</a>
+  <pre id="log" class="hide"></pre>
+</footer>
+
+<dialog id="dlgNew">
+  <form method="dialog">
+    <h3>Sự kiện mới</h3>
+    <label>Tên sự kiện <input id="newName" placeholder="VD: Gala 5 năm 16.12"></label>
+    <label>Footage (thư mục hoặc file, nhiều nguồn cách nhau bằng ;) <span class="pick"><input id="newSrc">
+      <button type="button" class="ghost" id="pickNewSrc">Thư mục…</button><button type="button" class="ghost" id="pickNewFiles">File…</button></span></label>
+    <menu><button value="cancel" class="ghost">Hủy</button><button id="createProj" value="ok" class="primary">Tạo</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlgPlay">
+  <video id="pv" autoplay></video>
+  <div id="trim" class="trim">
+    <div class="tseg" title="đoạn máy ổn định"></div>
+    <div class="tcuts"></div>
+    <div class="trange"></div>
+    <div class="thandle tin" title="Kéo để cắt đầu"><span></span></div>
+    <div class="thandle tout" title="Kéo để cắt đuôi"><span></span></div>
+    <div class="tplay"></div>
+  </div>
+  <div class="row"><button id="pvPlay" class="ghost">⏯</button><span id="pvInfo" class="small"></span><div class="spacer"></div>
+    <span class="muted small">Phím I / O: đặt điểm vào/ra tại vị trí đang xem · Space: phát/dừng</span>
+    <button id="pvReset" class="ghost">Về điểm gợi ý</button>
+    <input id="pvLabel" placeholder="nhãn (tuỳ chọn)" style="width:150px">
+    <button id="pvSave" class="primary">Lưu điểm cắt</button>
+    <button id="pvClose">Đóng</button></div>
+</dialog>
+
+<dialog id="dlgLut">
+  <div class="row" style="margin-bottom:8px">
+    <b id="lzName"></b>
+    <span id="lzMeta" class="muted small"></span>
+    <div class="spacer"></div>
+    <div class="seg" id="lzMode"><a data-sp="0" class="on">Sau LUT</a><a data-sp="1">So sánh Gốc | Sau LUT</a></div>
+    <button id="lzClose" class="ghost">✕</button>
+  </div>
+  <div class="lz-stage">
+    <img id="lzImg" alt="">
+    <span id="lzLoading" class="lz-load hide">Đang tạo ảnh xem màu…</span>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <span class="small muted">Khung hình</span>
+    <input type="range" id="lzTime" min="0" max="10" step="0.1" value="0" style="flex:1;min-width:140px">
+    <span id="lzTimeLbl" class="small muted" style="min-width:52px">0.0s</span>
+    <select id="lzLut" style="max-width:340px"></select>
+    <button id="lzReset" class="ghost hide">↺ theo máy</button>
+    <span class="muted small">Nhấp ra ngoài để đóng</span>
+  </div>
+</dialog>
+<script src="/static/i18n.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

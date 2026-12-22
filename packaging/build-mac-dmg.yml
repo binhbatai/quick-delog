@@ -1,0 +1,28 @@
+name: Build Quick Delog macOS DMG (Apple Silicon + Intel)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-mac:
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build both arm64 and x86_64 DMG installers
+        run: |
+          chmod +x packaging/build_mac.sh
+          bash packaging/build_mac.sh all
+
+      - name: Upload Apple Silicon (M1-M4) DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuickDelog-macOS-AppleSilicon-arm64
+          path: packaging/dist/QuickDelog_VerBeta_macOS_AppleSilicon_arm64.dmg
+
+      - name: Upload Intel (x86_64) DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuickDelog-macOS-Intel-x86_64
+          path: packaging/dist/QuickDelog_VerBeta_macOS_Intel_x86_64.dmg

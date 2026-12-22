@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Quick Delog: cay lan son — nua trai den trang (footage LOG), nua phai nhieu mau (da delog) -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#C42A35"/>
+      <stop offset="1" stop-color="#7A1118"/>
+    </linearGradient>
+    <linearGradient id="bw" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1c1c1c"/>
+      <stop offset=".5" stop-color="#7d7d7d"/>
+      <stop offset="1" stop-color="#e6e6e6"/>
+    </linearGradient>
+    <linearGradient id="rainbow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFD23F"/>
+      <stop offset=".33" stop-color="#3BCE6B"/>
+      <stop offset=".66" stop-color="#2FA8FF"/>
+      <stop offset="1" stop-color="#B455FF"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".45"/>
+      <stop offset=".35" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000" stop-opacity=".3"/>
+    </linearGradient>
+    <clipPath id="roll"><rect x="8" y="10" width="40" height="17" rx="6"/></clipPath>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <!-- khung + tay cam -->
+  <path d="M47 18.5 H53.5 V33 H32 V40" fill="none" stroke="#fff" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <rect x="27.5" y="39" width="9" height="18" rx="3.5" fill="#fff"/>
+  <rect x="27.5" y="39" width="9" height="3" rx="1.5" fill="#000" fill-opacity=".15"/>
+  <!-- truc lan -->
+  <g clip-path="url(#roll)">
+    <rect x="8" y="10" width="20" height="17" fill="url(#bw)"/>
+    <rect x="28" y="10" width="20" height="17" fill="url(#rainbow)"/>
+    <rect x="8" y="10" width="40" height="17" fill="url(#shade)"/>
+    <rect x="27.3" y="10" width="1.4" height="17" fill="#fff" fill-opacity=".9"/>
+  </g>
+  <rect x="8" y="10" width="40" height="17" rx="6" fill="none" stroke="#fff" stroke-width="2"/>
+</svg>

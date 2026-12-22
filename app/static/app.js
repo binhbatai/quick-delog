@@ -1,0 +1,727 @@
+// EventCut UI
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+let P = null, cur = localStorage.ec_proj || "", filt = "keep", which = "delog", selClip = null, playCand = null;
+let footSel = new Set(), LUTS = [], LZ = null, ccMode = "existing";
+
+function bindBackdropClose(dlg, canClose = () => true) {
+  dlg.addEventListener("mousedown", e => {
+    if (!canClose()) return;
+    const r = dlg.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close();
+  });
+}
+
+const api = async (url, body, method) => {
+  const r = await fetch(url, {method: method || (body ? "POST" : "GET"),
+    headers: {"Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { alert(j.detail || ("Lỗi " + r.status)); throw j; }
+  return j;
+};
+const hms = t => new Date(t * 1000).toLocaleTimeString("vi-VN", {hour12: false});
+const fmtDur = s => s >= 60 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : s.toFixed(1) + "s";
+const F = f => `/files/${encodeURIComponent(cur)}/${f}`;
+const isKept = c => c.final === true || (c.final == null && c.status === "pick");
+
+// ---------------- dieu huong
+$$("#steps a").forEach(a => a.onclick = () => {
+  $$("#steps a").forEach(x => x.classList.toggle("on", x === a));
+  $$(".page").forEach(p => p.classList.toggle("on", p.id === "page-" + a.dataset.page));
+  if (a.dataset.page === "export") loadCapcut();
+  if (a.dataset.page === "recap") recapPreview();
+});
+
+// ---------------- du an
+async function loadProjects() {
+  const list = await api("/api/projects");
+  $("#projSel").innerHTML = list.map(n => `<option>${n}</option>`).join("") || "<option value=''>(chưa có sự kiện)</option>";
+  if (!list.includes(cur)) cur = list[0] || "";
+  $("#projSel").value = cur;
+  if (cur) await load(); else $("#dlgNew").showModal();
+}
+$("#projSel").onchange = e => { cur = localStorage.ec_proj = e.target.value; load(); };
+$("#newProj").onclick = () => $("#dlgNew").showModal();
+const addTo = (el, xs) => { const cur0 = el.value.split(";").map(x => x.trim()).filter(Boolean); el.value = [...new Set([...cur0, ...xs])].join("; "); };
+$("#pickNewSrc").onclick = async () => { const r = await api("/api/pick-folder", {}); if (r.path) addTo($("#newSrc"), [r.path]); };
+$("#pickNewFiles").onclick = async () => { const r = await api("/api/pick-folder", {multi: true}); if (r.paths?.length) addTo($("#newSrc"), r.paths); };
+$("#createProj").onclick = async e => {
+  e.preventDefault();
+  const name = $("#newName").value.trim(); if (!name) return;
+  const r = await api("/api/projects", {name, sources: $("#newSrc").value.split(";").map(x => x.trim()).filter(Boolean)});
+  cur = localStorage.ec_proj = r.name; $("#dlgNew").close(); loadProjects();
+};
+
+async function load() {
+  P = await api(`/api/p/${encodeURIComponent(cur)}`);
+  renderSources(); renderClips(); renderCams(); renderCands(); renderRecapForm(); renderExport();
+  const pk = await api(`/api/p/${encodeURIComponent(cur)}/claude/package`, {}).catch(() => null);
+  if (pk) { $("#cmdSelect").textContent = pk.select; $("#cmdRecap").textContent = pk.recap; }
+}
+
+// ---------------- 1 footage
+function renderSources() {
+  $("#sources").innerHTML = P.sources.map(s => `<span class="chip">${s}<b data-rm="${s}">×</b></span>`).join("")
+    || `<span class="muted small">Chưa có video — bấm “Import” để chọn 1 hoặc nhiều video.</span>`;
+  $$("[data-rm]").forEach(b => b.onclick = async () => { await api(`/api/p/${cur}/sources`, {remove: b.dataset.rm}); load(); });
+}
+// Import: mo hop chon video (1 hoac nhieu) -> them vao su kien -> doc metadata ngay
+$("#importBtn").onclick = async () => {
+  const r = await api("/api/pick-folder", {multi: true}); if (!r.paths?.length) return;
+  await api(`/api/p/${cur}/sources`, {add_many: r.paths});
+  await api(`/api/p/${cur}/run/import`, {}); load(); poll();
+};
+$("#clearSrc").onclick = async () => {
+  const ids = [...footSel].filter(id => P.clips.some(c => c.id === id));
+  if (!ids.length) { alert("Hãy tích chọn ít nhất 1 video cần xóa."); return; }
+  if (!confirm(`Xóa ${ids.length} video đã chọn khỏi sự kiện này?\n(File gốc trên ổ đĩa KHÔNG bị xóa.)`)) return;
+  const r = await api(`/api/p/${cur}/clips/delete`, {ids});
+  ids.forEach(id => footSel.delete(id));
+  if (ids.includes(selClip)) { selClip = null; $("#player").removeAttribute("src"); $("#player").load(); $("#clipInfo").textContent = "Chọn một clip để xem file gốc."; }
+  toast(`Đã xóa ${r.removed} video khỏi sự kiện`);
+  load();
+};
+$("#addLutBtn").onclick = async () => {
+  const ids = [...footSel].filter(id => P.clips.some(c => c.id === id));
+  if (!ids.length) { alert("Hãy tích chọn ít nhất 1 video để chuyển sang Màu & LUT."); return; }
+  await api(`/api/p/${cur}/clip`, {use_only: ids});
+  toast(`Đã chuyển ${ids.length} video sang Màu & LUT`);
+  await load();
+  gotoPage("color");
+};
+$$("[data-run]").forEach(b => b.onclick = async () => {
+  await api(`/api/p/${cur}/run/${b.dataset.run}`, {force: !!b.dataset.force}); poll();
+});
+
+function syncFootSelUI() {
+  if (!P) return;
+  const allIds = P.clips.map(c => c.id);
+  for (const id of [...footSel]) if (!allIds.includes(id)) footSel.delete(id);
+  const n = footSel.size, tot = allIds.length;
+  const chkAll = $("#chkAllClips");
+  if (chkAll) {
+    chkAll.checked = tot > 0 && n === tot;
+    chkAll.indeterminate = n > 0 && n < tot;
+  }
+  $("#footSelCount").textContent = tot ? `Đã chọn ${n}/${tot} video` : "0 video";
+  $("#clearSrc").textContent = n ? `Xóa Video (${n})` : "Xóa Video";
+  $("#addLutBtn").textContent = n ? `ADD LUT (${n}) →` : "ADD LUT →";
+}
+$("#chkAllClips").onchange = e => {
+  if (!P) return;
+  if (e.target.checked) P.clips.forEach(c => footSel.add(c.id));
+  else footSel.clear();
+  $$("#clips tbody .clip-chk").forEach(cb => {
+    cb.checked = e.target.checked;
+    cb.closest("tr")?.classList.toggle("checked", e.target.checked);
+  });
+  syncFootSelUI();
+};
+
+function renderClips() {
+  const st = {new: "mới", proxy: "có proxy", analyzed: "đã phân tích"};
+  $("#clips tbody").innerHTML = P.clips.map(c => {
+    const ck = footSel.has(c.id);
+    const br = c.bitrate ? ` · ${c.bitrate}M` : "";
+    return `<tr data-id="${c.id}" class="${c.id === selClip ? "sel" : ""} ${ck ? "checked" : ""}">
+      <td class="chkcol"><input type="checkbox" class="clip-chk" data-id="${c.id}" ${ck ? "checked" : ""}></td>
+      <td>${hms(c.t || c.start)}</td><td title="${c.path}">${c.name}</td><td>${c.camera}</td>
+      <td>${c.width}×${c.height} ${Math.round(c.fps)}p ${c.bit_depth}bit${br}</td><td>${fmtDur(c.duration)}</td>
+      <td><span class="badge ${c.profile.is_log ? "log" : ""}">${c.profile.label}</span></td>
+      <td>${st[c.status] || c.status}${c.metrics && c.metrics.shaky_head ? ' <span class="badge log">đầu rung</span>' : ""}</td></tr>`;
+  }).join("");
+  $$("#clips tbody .clip-chk").forEach(cb => {
+    cb.onclick = e => e.stopPropagation();
+    cb.onchange = e => {
+      const id = cb.dataset.id;
+      if (cb.checked) footSel.add(id); else footSel.delete(id);
+      cb.closest("tr")?.classList.toggle("checked", cb.checked);
+      syncFootSelUI();
+    };
+  });
+  $$("#clips tbody tr").forEach(tr => tr.onclick = () => showClip(tr.dataset.id));
+  syncFootSelUI();
+  if (!selClip && P.clips.length) showClip(P.clips[0].id);
+}
+function showClip(id) {
+  selClip = id; const c = P.clips.find(x => x.id === id); if (!c) return;
+  $$("#clips tbody tr").forEach(tr => tr.classList.toggle("sel", tr.dataset.id === id));
+  const pl = $("#player");
+  const rawUrl = `/api/p/${encodeURIComponent(cur)}/clip/${encodeURIComponent(c.id)}/raw`;
+  const streamUrl = `/api/p/${encodeURIComponent(cur)}/clip/${encodeURIComponent(c.id)}/stream`;
+  pl.dataset.mode = "raw";
+  pl.onerror = () => {
+    if (pl.dataset.mode === "raw") {
+      pl.dataset.mode = "stream";
+      pl.src = streamUrl;
+      const b = $("#clipStreamNote");
+      if (b) b.textContent = " (chuyển mã tạm từ file gốc để xem trên trình duyệt)";
+    }
+  };
+  if (pl.dataset.clipId !== c.id) {
+    pl.dataset.clipId = c.id;
+    pl.src = rawUrl;
+  }
+  const n = P.candidates.filter(k => k.clip === id);
+  const spec = `${c.width}×${c.height} · ${c.fps}fps · ${c.bitrate || "?"} Mbps · ${c.bit_depth}bit ${(c.vcodec || "").toUpperCase()}`;
+  $("#clipInfo").innerHTML = `<b>${c.name}</b> · ${c.camera} · ${c.profile.label}<br>
+    <span class="badge ok">File gốc</span> ${spec}<span id="clipStreamNote" class="muted"></span><br>${c.path}<br>
+    ${n.length} khoảnh khắc: ${n.map(k => `<a class="jump" data-t="${k.in}">${k.id}</a>`).join(" ")}`;
+  $$(".jump").forEach(a => { a.style.cursor = "pointer"; a.onclick = () => { $("#player").currentTime = +a.dataset.t; $("#player").play(); }; });
+  drawChart(c);
+}
+function drawChart(c) {
+  const cv = $("#qchart"), g = cv.getContext("2d"); g.clearRect(0, 0, cv.width, cv.height);
+  if (!c.metrics) return;
+  const line = (arr, col) => { g.strokeStyle = col; g.beginPath();
+    arr.forEach((v, i) => { const x = i / Math.max(1, arr.length - 1) * cv.width, y = cv.height - v * cv.height; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.stroke(); };
+  line(c.metrics.quality_series, "#57c27a"); line(c.metrics.shake_series, "#e05a5a");
+  g.fillStyle = "#2ea04355";
+  P.candidates.filter(k => k.clip === c.id && isKept(k)).forEach(k => {
+    g.fillRect(k.in / c.duration * cv.width, 0, (k.out - k.in) / c.duration * cv.width, 6); });
+}
+
+// ---------------- 2 mau
+const lutOpts = (sel, sug) => `<option value="">— Không dùng LUT —</option>` + LUTS.map(l =>
+  `<option value="${l.path}" ${l.path === sel ? "selected" : ""}>${l.path === sug ? "★ " : ""}${l.name} (${l.origin})</option>`).join("");
+
+async function renderCams() {
+  $("#optDelog").checked = P.settings.delog; $("#optProxyLut").checked = P.settings.proxy_with_lut;
+  LUTS = await api("/api/luts");
+  const used = P.clips.filter(c => c.use !== false).length;
+  $("#useCount").textContent = `${used}/${P.clips.length} clip đang dùng`;
+  $("#toSelect").textContent = `Đưa ${used} clip đã tick sang Chọn cảnh →`;
+  const tv = P.thumb_v || 0;
+  const camLut = cam => (cam.delog && cam.lut) || "";
+  // moi video la mot o rieng: anh (da ap LUT) + tick dung + nhap de zoom to + LUT rieng
+  const cell = (c, cam) => {
+    const own = "clip_lut" in c, lut = own ? (c.clip_lut || "") : camLut(cam);
+    return `<div class="lc ${c.use === false ? "off" : ""} ${own ? "own" : ""}" data-id="${c.id}" title="${c.path}">
+      <div class="lc-img" title="Nhấp để phóng to xem màu">
+        <input type="checkbox" class="use" ${c.use === false ? "" : "checked"} title="Tick dùng clip này">
+        <img loading="lazy" src="${F("thumbs/" + c.id + ".jpg")}?v=${tv}" onerror="this.outerHTML='<span class=noimg>${c.name}</span>'">
+        <span class="lc-zoom">⤢</span>
+      </div>
+      <div class="lc-name"><b>${c.name}</b><span class="muted small">${fmtDur(c.duration)}</span></div>
+      <div class="lc-meta"><span class="badge ${c.profile.is_log ? "log" : "ok"}">${c.profile.label}</span>
+        ${own ? `<a class="lc-reset" title="Dùng lại LUT chung của máy">↺ theo máy</a>` : ""}</div>
+      <select class="lut">${lutOpts(lut, cam.suggested)}</select>
+    </div>`;
+  };
+  $("#cams").innerHTML = Object.values(P.cameras).map(cam => `<div class="camgrp" data-key="${cam.key}">
+    <div class="row camhead"><b>${cam.camera}</b><span class="badge ${cam.is_log ? "log" : "ok"}">${cam.profile}</span>
+      <span class="muted small">${cam.count} clip</span><div class="spacer"></div>
+      <label class="small">LUT cho cả máy <select class="camlut">${lutOpts(camLut(cam), cam.suggested)}</select></label>
+      <label class="small" title="Khớp giờ giữa các máy">Lệch giờ (giây) <input type="number" class="off" value="${cam.offset || 0}" step="1" style="width:80px"></label>
+    </div>
+    <div class="lutgrid">${P.clips.filter(c => c.cam_key === cam.key).map(c => cell(c, cam)).join("")}</div></div>`).join("")
+    || `<p class="muted">Chưa import footage.</p>`;
+  $$("#cams .camgrp").forEach(el => {
+    const key = el.dataset.key, send = async b => { toast("Đang áp LUT…"); await api(`/api/p/${cur}/camera`, {key, ...b}); load(); };
+    el.querySelector(".camlut").onchange = e => send({lut: e.target.value || null, delog: !!e.target.value});
+    el.querySelector(".off").onchange = e => send({offset: +e.target.value});
+  });
+  $$("#cams .lc").forEach(el => {
+    const id = el.dataset.id, setLut = async b => {
+      el.classList.add("busy"); await api(`/api/p/${cur}/clip`, {id, ...b}); load(); };
+    el.querySelector(".lut").onchange = e => setLut({lut: e.target.value || null});
+    const rs = el.querySelector(".lc-reset"); if (rs) rs.onclick = () => setLut({reset_lut: true});
+    const cb = el.querySelector(".use");
+    cb.onclick = e => e.stopPropagation();
+    cb.onchange = async e => {
+      const c = P.clips.find(x => x.id === id);
+      c.use = e.target.checked; el.classList.toggle("off", !c.use);
+      const u = P.clips.filter(x => x.use !== false).length;
+      $("#useCount").textContent = `${u}/${P.clips.length} clip đang dùng`;
+      $("#toSelect").textContent = `Đưa ${u} clip đã tick sang Chọn cảnh →`;
+      await api(`/api/p/${cur}/clip`, {id, use: c.use});
+    };
+    el.querySelector(".lc-img").onclick = () => openLutZoom(id);
+  });
+}
+
+function loadLutZoomImg() {
+  if (!LZ) return;
+  const img = $("#lzImg"), ld = $("#lzLoading");
+  ld.classList.remove("hide");
+  const u = `/api/p/${encodeURIComponent(cur)}/clip/${encodeURIComponent(LZ.id)}/look?split=${LZ.split}&t=${LZ.t.toFixed(2)}&v=${Date.now()}`;
+  img.onload = () => ld.classList.add("hide");
+  img.onerror = () => ld.classList.add("hide");
+  img.src = u;
+}
+function openLutZoom(id) {
+  const c = P.clips.find(x => x.id === id); if (!c) return;
+  const cam = P.cameras[c.cam_key] || {};
+  const own = "clip_lut" in c, lut = own ? (c.clip_lut || "") : ((cam.delog && cam.lut) || "");
+  const defT = Math.max(0, Math.min(c.duration * 0.4, c.duration - 0.5));
+  LZ = {id, split: 0, t: defT};
+  $("#lzName").textContent = c.name;
+  $("#lzMeta").textContent = `${c.camera} · ${c.profile.label} · ${c.width}×${c.height} ${Math.round(c.fps)}p`;
+  $$("#lzMode a").forEach(a => a.classList.toggle("on", a.dataset.sp === "0"));
+  $("#lzTime").max = Math.max(0.1, c.duration - 0.05).toFixed(2);
+  $("#lzTime").value = defT.toFixed(2);
+  $("#lzTimeLbl").textContent = defT.toFixed(1) + "s";
+  $("#lzLut").innerHTML = lutOpts(lut, cam.suggested);
+  $("#lzReset").classList.toggle("hide", !own);
+  loadLutZoomImg();
+  $("#dlgLut").showModal();
+}
+$$("#lzMode a").forEach(a => a.onclick = () => {
+  if (!LZ) return;
+  LZ.split = +a.dataset.sp;
+  $$("#lzMode a").forEach(x => x.classList.toggle("on", x === a));
+  loadLutZoomImg();
+});
+$("#lzTime").oninput = e => { if (LZ) $("#lzTimeLbl").textContent = (+e.target.value).toFixed(1) + "s"; };
+$("#lzTime").onchange = e => { if (!LZ) return; LZ.t = +e.target.value; loadLutZoomImg(); };
+$("#lzLut").onchange = async e => {
+  if (!LZ) return;
+  $("#lzLoading").classList.remove("hide");
+  await api(`/api/p/${cur}/clip`, {id: LZ.id, lut: e.target.value || null});
+  P = await api(`/api/p/${encodeURIComponent(cur)}`);
+  $("#lzReset").classList.remove("hide");
+  loadLutZoomImg(); renderCams();
+};
+$("#lzReset").onclick = async () => {
+  if (!LZ) return;
+  $("#lzLoading").classList.remove("hide");
+  await api(`/api/p/${cur}/clip`, {id: LZ.id, reset_lut: true});
+  P = await api(`/api/p/${encodeURIComponent(cur)}`);
+  const c = P.clips.find(x => x.id === LZ.id), cam = P.cameras[c.cam_key] || {};
+  $("#lzLut").innerHTML = lutOpts((cam.delog && cam.lut) || "", cam.suggested);
+  $("#lzReset").classList.add("hide");
+  loadLutZoomImg(); renderCams();
+};
+$("#lzClose").onclick = () => $("#dlgLut").close();
+$("#dlgLut").addEventListener("close", () => { LZ = null; });
+bindBackdropClose($("#dlgLut"));
+const setUse = async use => { await api(`/api/p/${cur}/clip`, {ids: P.clips.map(c => c.id), use}); load(); };
+$("#useAll").onclick = () => setUse(true);
+$("#useNone").onclick = () => setUse(false);
+const gotoPage = pg => $(`#steps a[data-page=${pg}]`).click();
+$("#toSelect").onclick = async () => {
+  const uc = P.clips.filter(c => c.use !== false);
+  if (!uc.length) { alert("Chưa tick clip nào."); return; }
+  // tao proxy cho clip da tick (clip da co proxy dung LUT thi bo qua) de xem duoc tren trinh duyet
+  await api(`/api/p/${cur}/run/proxy`, {}).catch(() => null);
+  gotoPage("select"); poll();
+};
+$("#clearUnused").onclick = async () => {
+  const n = P.clips.filter(c => c.use === false).length;
+  if (!n) { alert("Chưa có clip nào bị bỏ tick."); return; }
+  if (!confirm(`Loại ${n} clip không dùng khỏi sự kiện?\n(File gốc KHÔNG bị xóa; Import lại cũng không nạp lại các clip này.)`)) return;
+  const r = await api(`/api/p/${cur}/clips/clear-unused`, {}); toast(`Đã loại ${r.removed} clip`); load();
+};
+$("#optDelog").onchange = e => api(`/api/p/${cur}/settings`, {settings: {delog: e.target.checked}});
+$("#optProxyLut").onchange = e => api(`/api/p/${cur}/settings`, {settings: {proxy_with_lut: e.target.checked}});
+
+// ---------------- 3 chon canh
+const smode = () => (P?.settings?.select_mode) || "manual";
+const usedClips = () => P.clips.filter(c => c.use !== false);
+const hasProxy = c => !!c.proxy;
+$$("#smode a").forEach(a => a.onclick = async () => {
+  P.settings.select_mode = a.dataset.m; renderCands();
+  await api(`/api/p/${cur}/settings`, {settings: {select_mode: a.dataset.m}});
+});
+$$("#filt a").forEach(a => a.onclick = () => { filt = a.dataset.f; $$("#filt a").forEach(x => x.classList.toggle("on", x === a)); renderCands(); });
+$("#mProxy").onclick = async () => { await api(`/api/p/${cur}/run/proxy`, {}); poll(); };
+$("#cPrep").onclick = async () => { await api(`/api/p/${cur}/run/prep`, {}); poll(); };
+function renderSelectTop() {
+  const m = smode(), uc = usedClips();
+  $$("#smode a").forEach(x => x.classList.toggle("on", x.dataset.m === m));
+  $("#manualPane").style.display = m === "manual" ? "" : "none";
+  $("#claudePane").style.display = m === "claude" ? "" : "none";
+  const np = uc.filter(c => !hasProxy(c)).length;
+  $("#mInfo").textContent = `${uc.length} clip đã tick` + (np ? ` · ${np} chưa có proxy` : "");
+  $("#mProxy").style.display = np ? "" : "none";
+  const na = uc.filter(c => c.status === "analyzed").length;
+  $("#cInfo").textContent = `${uc.length} clip đã tick · ${na} đã phân tích`;
+  $("#cPrep").textContent = na < uc.length ? `Phân tích ${uc.length - na} clip còn lại` : "Phân tích lại";
+  $("#cutsTitle").textContent = m === "manual" ? "Các đoạn đã cắt" : "Khoảnh khắc app / Claude chọn";
+  if (m !== "manual") return;
+  const cuts = {}; (P.candidates || []).filter(k => k.status === "manual").forEach(k => cuts[k.clip] = (cuts[k.clip] || 0) + 1);
+  const tv = P.thumb_v || 0;
+  $("#mclips").innerHTML = uc.map(c => `<div class="ct" data-id="${c.id}" title="${c.path}">
+      <img loading="lazy" src="${F("thumbs/" + c.id + ".jpg")}?v=${tv}" onerror="this.outerHTML='<span class=noimg>${c.name}</span>'">
+      ${cuts[c.id] ? `<span class="ncut">${cuts[c.id]} đoạn</span>` : ""}${hasProxy(c) ? "" : '<span class="noproxy">chưa có proxy</span>'}
+      <div>${hms(c.t || c.start)} · ${c.name} · ${fmtDur(c.duration)}</div></div>`).join("")
+    || `<p class="muted">Chưa có clip nào được tick — sang mục <b>Màu &amp; LUT</b> tick clip rồi bấm “Đưa clip đã tick sang Chọn cảnh”.</p>`;
+  $$("#mclips .ct").forEach(el => el.onclick = () => openClip(P.clips.find(c => c.id === el.dataset.id)));
+}
+function renderCands() {
+  renderSelectTop();
+  const m = smode();
+  const all = (P.candidates || []).filter(c => (c.status === "manual") === (m === "manual"));
+  const list = m === "manual" ? all : all.filter(c => filt === "all" ? true : filt === "keep" ? isKept(c) : c.status === filt);
+  const kept = all.filter(isKept);
+  $("#selCount").textContent = `${kept.length} cảnh giữ · ${fmtDur(kept.reduce((s, c) => s + ((c.out_f ?? c.out) - (c.in_f ?? c.in)), 0))}` +
+    (m === "manual" ? "" : ` · ${all.length} khoảnh khắc`);
+  $("#summary").textContent = m === "claude" && P.claude_summary ? "Claude: " + P.claude_summary : "";
+  const cm = Object.fromEntries(P.clips.map(c => [c.id, c]));
+  const bar = (v, col) => `<span><i style="width:${Math.round(v * 100)}%;background:${col}"></i></span>`;
+  $("#cands").innerHTML = list.map(c => {
+    const k = isKept(c), man = c.status === "manual";
+    const cls = k ? "k" : c.status === "dup" ? "d" : c.status === "reject" ? "r" : "";
+    const a = c.in_f ?? c.in, b = c.out_f ?? c.out;
+    return `<div class="cand ${cls}" data-id="${c.id}">
+      <div class="th">${c.frames.map(f => `<img loading="lazy" src="${F("frames/" + f)}">`).join("")}</div>
+      <div class="meta"><b>${c.id}</b><span>${hms(c.time)}</span><span>${a.toFixed(1)}→${b.toFixed(1)}s (${fmtDur(b - a)})</span>
+        <span class="tag ${c.status}">${{pick: "tự chọn", dup: "trùng " + (c.dup_of || ""), reject: "loại: " + c.reason, manual: "thủ công"}[c.status]}</span>
+        ${c.loud ? '<span class="tag dup">ồn/vỗ tay</span>' : ""}${c.rating ? `<span>${"★".repeat(c.rating)}</span>` : ""}
+        <span class="muted" title="${cm[c.clip]?.path}">${cm[c.clip]?.name || ""}</span></div>
+      ${man ? "" : `<div class="bars" title="chất lượng · nét · ổn định · sáng">${bar(c.quality, "#57c27a")}${bar(c.sharp, "#5a9be0")}${bar(1 - c.shake, "#d0a040")}${bar(c.exposure, "#c0c0c0")}</div>`}
+      <div class="act"><button class="tg">${k ? "✓ Giữ" : "Bỏ"}</button><input class="lb" value="${c.label || ""}" placeholder="nhãn (Trao giải, MC…)" title="${c.note || ""}">
+        ${man ? '<button class="ghost del" title="Xóa đoạn này">✕</button>' : ""}</div>
+    </div>`;
+  }).join("") || `<p class="muted">${m === "manual" ? "Chưa cắt đoạn nào — bấm vào một clip ở trên để bắt đầu." : "Chưa có khoảnh khắc — bấm “Phân tích clip đã tick”."}</p>`;
+  $$(".cand").forEach(el => {
+    const id = el.dataset.id, c = all.find(x => x.id === id);
+    el.querySelector(".tg").onclick = async () => { c.final = !isKept(c); await api(`/api/p/${cur}/cand`, {id, final: c.final}); renderCands(); };
+    el.querySelector(".lb").onchange = e => { c.label = e.target.value; api(`/api/p/${cur}/cand`, {id, label: c.label}); };
+    el.querySelector(".th").onclick = () => play(c);
+    const d = el.querySelector(".del");
+    if (d) d.onclick = async () => { if (!confirm(`Xóa đoạn ${id}?`)) return; await api(`/api/p/${cur}/cut/delete`, {id}); await load(); };
+  });
+}
+// trinh xem + thanh cat dau/duoi keo tren player
+// TR = {c: canh dang sua | null (che do them doan moi), clip, dur, a, b}
+let TR = null;
+function openPlayer(clip, c, a, b) {
+  if (!hasProxy(clip)) {
+    if (confirm(`${clip.name} chưa có proxy để xem trên trình duyệt. Tạo proxy cho các clip đã tick ngay?`))
+      api(`/api/p/${cur}/run/proxy`, {}).then(poll);
+    return;
+  }
+  const v = $("#pv"); v.src = F(`proxies/${clip.id}.mp4`) + `?v=${encodeURIComponent(clip.proxy_lut || "")}`;
+  TR = {c, clip, dur: clip.duration, a, b};
+  $("#pvSave").textContent = c ? "Lưu điểm cắt" : "＋ Thêm đoạn";
+  $("#pvReset").style.display = c && c.status !== "manual" ? "" : "none";
+  $("#pvLabel").value = c?.label || "";
+  v.onloadedmetadata = () => { TR.dur = v.duration || TR.dur; if (!c && TR.b > TR.dur) TR.b = TR.dur; drawTrim(); v.currentTime = TR.a; v.play(); };
+  v.ontimeupdate = () => { if (TR && !TR.drag && !v.paused && v.currentTime >= TR.b) v.currentTime = TR.a; drawTrim(); };
+  drawTrim(); $("#dlgPlay").showModal();
+}
+function openClip(clip) { openPlayer(clip, null, 0, clip.duration); }
+function play(c) { const clip = P.clips.find(x => x.id === c.clip); playCand = c; openPlayer(clip, c, c.in_f ?? c.in, c.out_f ?? c.out); }
+function drawTrim() {
+  if (!TR) return;
+  const pct = t => (t / TR.dur * 100) + "%", c = TR.c;
+  const s0 = c && c.status !== "manual" ? c.seg_in : 0, s1 = c && c.status !== "manual" ? c.seg_out : 0;
+  $("#trim .tseg").style.left = pct(s0); $("#trim .tseg").style.width = `calc(${pct(s1)} - ${pct(s0)})`;
+  $("#trim .tcuts").innerHTML = (P.candidates || []).filter(k => k.status === "manual" && k.clip === TR.clip.id && k !== c)
+    .map(k => `<span title="${k.id}" style="left:${pct(k.in_f ?? k.in)};width:calc(${pct(k.out_f ?? k.out)} - ${pct(k.in_f ?? k.in)})"></span>`).join("");
+  $("#trim .trange").style.left = pct(TR.a); $("#trim .trange").style.width = `calc(${pct(TR.b)} - ${pct(TR.a)})`;
+  $("#trim .tin").style.left = pct(TR.a); $("#trim .tout").style.left = pct(TR.b);
+  $("#trim .tplay").style.left = pct($("#pv").currentTime || 0);
+  $("#pvInfo").textContent = `${c ? c.id : TR.clip.name} · đang xem ${($("#pv").currentTime || 0).toFixed(2)}s · vào ${TR.a.toFixed(2)}s → ra ${TR.b.toFixed(2)}s · dài ${(TR.b - TR.a).toFixed(2)}s`;
+}
+(() => {
+  const bar = $("#trim"), v = $("#pv");
+  const tAt = e => { const r = bar.getBoundingClientRect(); return Math.max(0, Math.min(TR.dur, (e.clientX - r.left) / r.width * TR.dur)); };
+  bar.onpointerdown = e => {
+    if (!TR) return;
+    const h = e.target.closest(".thandle");
+    TR.drag = h ? (h.classList.contains("tin") ? "a" : "b") : "seek";
+    bar.setPointerCapture(e.pointerId); v.pause(); move(e);
+  };
+  const move = e => {
+    if (!TR?.drag) return;
+    const t = +tAt(e).toFixed(2);
+    if (TR.drag === "a") TR.a = Math.min(t, TR.b - 0.3);
+    else if (TR.drag === "b") TR.b = Math.max(t, TR.a + 0.3);
+    v.currentTime = TR.drag === "a" ? TR.a : TR.drag === "b" ? TR.b : t;   // xem ngay khung tai diem keo
+    drawTrim();
+  };
+  bar.onpointermove = move;
+  bar.onpointerup = () => { if (TR) { if (TR.drag === "a") v.currentTime = TR.a; TR.drag = null; } };
+})();
+$("#pvSave").onclick = async () => {
+  const c = TR.c, a = +TR.a.toFixed(2), b = +TR.b.toFixed(2), label = $("#pvLabel").value.trim();
+  if (!c || c.status === "manual") {
+    // them moi (hoac sua) doan cat thu cong
+    const k = await api(`/api/p/${cur}/cut`, {clip: TR.clip.id, in: a, out: b, label, id: c?.id});
+    toast(`${c ? "Đã sửa" : "Đã thêm"} đoạn ${k.id}: ${a}s → ${b}s`);
+    P = await api(`/api/p/${encodeURIComponent(cur)}`);
+    if (c) TR.c = P.candidates.find(x => x.id === k.id);
+    else { TR.a = Math.min(b, TR.dur - 0.5); TR.b = TR.dur; $("#pvLabel").value = ""; }  // goi y doan tiep theo
+    renderCands(); drawTrim();
+  } else {
+    c.in_f = a; c.out_f = b;
+    if (label !== (c.label || "")) { c.label = label; await api(`/api/p/${cur}/cand`, {id: c.id, label}); }
+    await api(`/api/p/${cur}/cand`, {id: c.id, in_f: a, out_f: b}); toast(`Đã lưu điểm cắt ${c.id}: ${a}s → ${b}s`);
+    renderCands();
+  }
+};
+$("#pvReset").onclick = () => { TR.a = TR.c.in; TR.b = TR.c.out; $("#pv").currentTime = TR.a; drawTrim(); };
+$("#pvPlay").onclick = () => { const v = $("#pv"); if (v.paused) { if (v.currentTime >= TR.b || v.currentTime < TR.a) v.currentTime = TR.a; v.play(); } else v.pause(); };
+$("#pvClose").onclick = () => $("#dlgPlay").close();
+$("#dlgPlay").addEventListener("close", () => { $("#pv").pause(); TR = null; });
+bindBackdropClose($("#dlgPlay"), () => !TR?.drag);
+bindBackdropClose($("#dlgNew"));
+$("#dlgPlay").addEventListener("keydown", e => {
+  if (!TR || e.target.tagName === "INPUT") return;
+  const t = +$("#pv").currentTime.toFixed(2);
+  if (e.key === "i" || e.key === "I") { TR.a = Math.min(t, TR.b - 0.3); drawTrim(); }
+  else if (e.key === "o" || e.key === "O") { TR.b = Math.max(t, TR.a + 0.3); drawTrim(); }
+  else if (e.key === " ") { e.preventDefault(); $("#pvPlay").click(); }
+});
+
+const copy = id => navigator.clipboard.writeText($(id).textContent).then(() =>
+  toast(`Đã copy lệnh — dán vào ${S?.claude?.mode === "antigravity" ? "Antigravity" : "Claude Code"}`));
+$("#copySelect").onclick = () => copy("#cmdSelect");
+$("#copyRecap").onclick = () => copy("#cmdRecap");
+const loadClaude = async () => {
+  const r = await api(`/api/p/${cur}/claude/load`, {});
+  toast(r.selection_error ? r.selection_error : `Đã nạp ${r.selection || 0} cảnh từ Claude · recap ${r.recap_items} shot`);
+  await load(); recapPreview();
+};
+$("#loadClaude").onclick = loadClaude; $("#loadClaude2").onclick = loadClaude;
+
+// ---------------- 4 recap
+function renderRecapForm() {
+  const r = P.recap;
+  $("#rTitle").value = r.title || ""; $("#rSub").value = r.subtitle || ""; $("#rDur").value = r.duration;
+  $("#rAspect").value = r.aspect; $("#rMusic").value = r.music || ""; $("#rLogo").value = r.logo || "";
+  $("#rBeat").checked = r.beat_sync !== false; $("#rUseClaude").checked = r.use_claude !== false;
+}
+$("#saveRecap").onclick = async () => {
+  await api(`/api/p/${cur}/settings`, {recap: {title: $("#rTitle").value, subtitle: $("#rSub").value, duration: +$("#rDur").value,
+    aspect: $("#rAspect").value, music: $("#rMusic").value.trim(), logo: $("#rLogo").value.trim(),
+    beat_sync: $("#rBeat").checked, use_claude: $("#rUseClaude").checked}});
+  await load(); await api(`/api/p/${cur}/claude/package`, {}); recapPreview();
+};
+$$("[data-pickfile]").forEach(b => b.onclick = async () => {
+  const types = b.dataset.types === "audio" ? [["Âm thanh", "*.mp3 *.wav *.m4a *.aac *.flac"]] : [["Ảnh", "*.png *.jpg *.jpeg"]];
+  const r = await api("/api/pick-folder", {file: true, types}); if (r.path) $("#" + b.dataset.pickfile).value = r.path;
+});
+async function recapPreview() {
+  if (!cur || !P || !P.candidates?.length) { $("#recapList").innerHTML = '<p class="muted">Chưa có cảnh — chạy Phân tích trước.</p>'; return; }
+  const r = await api(`/api/p/${cur}/recap/preview`);
+  $("#recapSrc").textContent = `${r.source === "claude" ? "Kịch bản Claude" : "Tự dựng"} · ${r.items.length} shot · ${fmtDur(r.total)}`;
+  const cands = Object.fromEntries(P.candidates.map(c => [c.id, c]));
+  let t = 0;
+  $("#recapList").innerHTML = r.items.map(i => { const c = cands[i.cand], s = t; t += i.dur;
+    return `<div class="shot ${i.audio === "source" ? "src" : ""}">${c ? `<img src="${F("frames/" + c.frames[1])}">` : `<div style="aspect-ratio:16/9;background:#000;display:grid;place-items:center">LOGO</div>`}
+      <div><b>${i.cand || "logo"}</b> ${fmtDur(s)} +${i.dur.toFixed(1)}s ${i.audio === "source" ? "🎙" : "♪"} ${c?.label || ""}</div></div>`; }).join("");
+}
+
+// ---------------- 5 xuat
+$$("#which a").forEach(a => a.onclick = () => { which = a.dataset.w; $$("#which a").forEach(x => x.classList.toggle("on", x === a)); whichUI(); });
+function whichUI() {
+  const d = which === "delog";
+  $("#delogOpts").style.display = d ? "" : "none";
+  $("#eAspectL").style.display = which === "selects" ? "" : "none";
+  if (!P) return;
+  const n = P.clips.filter(c => c.use !== false).length;
+  $("#delogN").textContent = ` · ${n} clip được tick ở mục Màu & LUT` + (n === 1 ? " → xuất 1 video" : "");
+  $$("[name=dmode]").forEach(r => r.disabled = n <= 1);
+}
+$("#pickOut").onclick = async () => { const r = await api("/api/pick-folder", {}); if (r.path) { $("#dOut").value = r.path; localStorage.ec_out = r.path; } };
+$("#dOut").onchange = () => localStorage.ec_out = $("#dOut").value;
+function srcSpecsSummary() {
+  if (!P) return "";
+  const clips = P.clips.filter(c => c.use !== false);
+  const src = clips.length ? clips : P.clips;
+  if (!src.length) return "Chưa có clip để nhận diện thông số gốc.";
+  const resSet = [...new Set(src.map(c => `${c.width}×${c.height}`))];
+  const fpsSet = [...new Set(src.map(c => `${c.fps}fps`))];
+  const brs = src.map(c => c.bitrate).filter(b => b > 0);
+  const brTxt = !brs.length ? "tự tính" : (Math.min(...brs) === Math.max(...brs) ? `${brs[0]} Mbps` : `${Math.min(...brs)}–${Math.max(...brs)} Mbps`);
+  return `Nhận diện từ file gốc (${src.length} clip): ${resSet.join(", ")} · ${fpsSet.join(", ")} · ${brTxt} → H.264 / MP4`;
+}
+function applyAutoSrcUI(on) {
+  $("#eAutoSrc").checked = on;
+  if (on) {
+    $("#eRes").value = "source"; $("#eFps").value = "source"; $("#eBr").value = "source";
+    $("#eBrC").value = ""; $("#eCodec").value = "h264"; $("#eFmt").value = "mp4";
+  }
+  $("#eBrC").disabled = $("#eBr").value !== "custom";
+}
+$("#eAutoSrc").onchange = e => {
+  applyAutoSrcUI(e.target.checked);
+  saveExport();
+};
+["#eRes", "#eFps", "#eBr", "#eCodec", "#eFmt"].forEach(s => $(s).onchange = () => {
+  const isMatch = $("#eRes").value === "source" && $("#eFps").value === "source" &&
+    $("#eBr").value === "source" && $("#eCodec").value === "h264" && $("#eFmt").value === "mp4";
+  $("#eAutoSrc").checked = isMatch;
+  $("#eBrC").disabled = $("#eBr").value !== "custom";
+});
+function renderExport() {
+  const e = P.export || {};
+  const autoSrc = e.auto_source !== false;
+  if (autoSrc) {
+    applyAutoSrcUI(true);
+  } else {
+    $("#eAutoSrc").checked = false;
+    $("#eRes").value = e.resolution || "source";
+    $("#eFps").value = String(e.fps || "source");
+    $("#eCodec").value = e.codec || "h264";
+    $("#eFmt").value = e.format || "mp4";
+    const custom = !isNaN(parseFloat(e.bitrate));
+    $("#eBr").value = custom ? "custom" : (e.bitrate || "source");
+    $("#eBrC").value = custom ? e.bitrate : "";
+    $("#eBrC").disabled = !custom;
+  }
+  $("#eAspect").value = e.aspect || "16:9"; $("#eSrc").value = e.quality_source || "original";
+  $("#srcExportInfo").textContent = srcSpecsSummary();
+  $("#dOut").value = localStorage.ec_out || ""; whichUI();
+  if (!$("#ccNewName").value) $("#ccNewName").value = P.name || "";
+  $("#outputs").innerHTML = (P.outputs || []).slice(-10).reverse().map(o => `<div><a href="#" data-open="${o}">📁</a> ${o}</div>`).join("");
+  $$("[data-open]").forEach(a => a.onclick = ev => { ev.preventDefault(); api("/api/open", {path: a.dataset.open}); });
+}
+const saveExport = () => api(`/api/p/${cur}/settings`, {export: {
+  auto_source: $("#eAutoSrc").checked,
+  resolution: $("#eRes").value,
+  bitrate: $("#eBr").value === "custom" ? ($("#eBrC").value || "14") : $("#eBr").value,
+  fps: $("#eFps").value === "source" ? "source" : +$("#eFps").value, codec: $("#eCodec").value,
+  format: $("#eFmt").value, aspect: $("#eAspect").value, quality_source: $("#eSrc").value}});
+$("#mp4").onclick = async () => {
+  await saveExport();
+  if (which === "delog") {
+    const mode = $("[name=dmode]:checked").value;
+    await api(`/api/p/${cur}/export/delog`, {mode, outdir: $("#dOut").value.trim()});
+  } else await api(`/api/p/${cur}/export/mp4`, {which});
+  poll();
+};
+let CC = [];
+$$("#ccMode a").forEach(a => a.onclick = () => {
+  ccMode = a.dataset.m;
+  $$("#ccMode a").forEach(x => x.classList.toggle("on", x === a));
+  $("#ccExistPane").style.display = ccMode === "existing" ? "" : "none";
+  $("#ccNewPane").style.display = ccMode === "new" ? "" : "none";
+  if (ccMode === "new" && !$("#ccNewName").value.trim() && P) $("#ccNewName").value = P.name;
+});
+async function loadCapcut() {
+  const r = await api("/api/capcut/projects"); CC = r.projects;
+  $("#ccWarn").textContent = r.running ? "⚠ CapCut đang mở — đóng hẳn CapCut trước khi tạo hoặc ghi." : "";
+  const keep = $("#ccProj").value || localStorage.ec_cc;
+  $("#ccProj").innerHTML = `<option value="">— chọn project —</option>` + CC.map(p => `<option>${p.name}</option>`).join("");
+  if (keep && CC.some(p => p.name === keep)) $("#ccProj").value = keep;
+  fillTl();
+}
+function fillTl() { const p = CC.find(x => x.name === $("#ccProj").value);
+  $("#ccTl").innerHTML = (p?.timelines || []).map(t => `<option>${t}</option>`).join(""); }
+$("#ccProj").onchange = () => { localStorage.ec_cc = $("#ccProj").value; fillTl(); };
+$("#ccRefresh").onclick = loadCapcut;
+$("#ccWrite").onclick = async () => {
+  await saveExport();
+  if (!$("#ccProj").value || !$("#ccTl").value) { alert("Chọn project và timeline CapCut trước."); return; }
+  if (!confirm(`Ghi timeline "${({recap: "Recap", selects: "Dải cảnh đã chọn", delog: "Delog (nguyên clip)"})[which]}" vào CapCut: ${$("#ccProj").value} / ${$("#ccTl").value}?\nNội dung cũ của timeline này sẽ được thay (có bản sao lưu).`)) return;
+  await api(`/api/p/${cur}/export/capcut`, {which, project: $("#ccProj").value, timeline: $("#ccTl").value}); poll();
+};
+$("#ccCreateOnly").onclick = async () => {
+  const name = $("#ccNewName").value.trim();
+  if (!name) { alert("Nhập tên project CapCut mới."); return; }
+  const r = await api("/api/capcut/projects", {name});
+  toast(`Đã tạo project CapCut mới: ${r.name}`);
+  localStorage.ec_cc = r.name;
+  await loadCapcut();
+  $("#ccProj").value = r.name; fillTl();
+  $(`#ccMode a[data-m=existing]`).click();
+};
+$("#ccCreateWrite").onclick = async () => {
+  await saveExport();
+  const name = $("#ccNewName").value.trim();
+  if (!name) { alert("Nhập tên project CapCut mới."); return; }
+  if (!confirm(`Tạo project CapCut mới "${name}" và ghi timeline "${({recap: "Recap", selects: "Dải cảnh đã chọn", delog: "Delog (nguyên clip)"})[which]}" vào luôn?`)) return;
+  await api(`/api/p/${cur}/export/capcut`, {which, project: name, timeline: "Timeline 01", create_new: true});
+  localStorage.ec_cc = name;
+  poll();
+  setTimeout(loadCapcut, 1500);
+};
+
+// ---------------- cai dat chung (giao dien, ngon ngu, Claude)
+let S = null;
+const saveSet = async b => { S = await api("/api/settings", b); applySettings(); renderSettings(); };
+function applySettings() {
+  const h = document.documentElement, m = S.claude.mode, b = document.body.classList;
+  h.dataset.theme = S.theme;
+  h.classList.toggle("f-small", S.font === "small"); h.classList.toggle("f-large", S.font === "large");
+  b.toggle("cl-off", m === "off"); b.toggle("cl-api", m === "api"); b.toggle("cl-code", m === "code"); b.toggle("cl-agy", m === "antigravity");
+  const isAuto = (m === "code" && !!S.claude.code_auto && !!S.claude_cli) || (m === "antigravity" && !!S.claude.agy_auto && !!S.agy_cli);
+  b.toggle("cl-auto", isAuto);
+  const ai = m === "antigravity" ? "Antigravity" : "Claude";
+  $("#smode [data-m=claude]").textContent = m === "off" ? "✦ Tự động" : `✦ ${ai} tự cắt`;
+  $("#cBoxTitle").textContent = `Bước 2 · ${ai} chọn cảnh`;
+  $("#cHintCode").textContent = m === "antigravity"
+    ? "Copy lệnh, dán vào Antigravity (App/IDE/CLI). Antigravity xem ảnh tổng hợp rồi ghi kết quả; xong bấm “Nạp kết quả Antigravity”."
+    : "Copy lệnh, dán vào Claude Code. Claude xem ảnh tổng hợp rồi ghi kết quả; xong bấm “Nạp kết quả Claude”.";
+  $("#cHintRun").textContent = `App gửi ảnh tổng hợp + chỉ số cho ${ai}, ${ai} chọn cảnh đẹp nhất và gắn nhãn; kết quả tự nạp.`;
+  $("#loadClaude").textContent = `Nạp kết quả ${ai}`;
+  $("#loadClaude2").textContent = `Nạp kết quả ${ai}`;
+  $("#runSelect").textContent = `✦ Chạy ${ai} chọn cảnh`;
+  $("#rBoxTitle").textContent = `${ai} viết kịch bản recap`;
+  $("#runRecap").textContent = `✦ Chạy ${ai} viết kịch bản`;
+  if (window.setLang) setLang(S.lang);
+}
+function renderSettings() {
+  const on = (id, v) => $$(`#${id} a`).forEach(a => a.classList.toggle("on", a.dataset.v === v));
+  on("sTheme", S.theme); on("sFont", S.font); on("sLang", S.lang);
+  const c = S.claude;
+  $$("[name=cmode]").forEach(r => r.checked = r.value === c.mode);
+  $("#setAgy").style.display = c.mode === "antigravity" ? "" : "none";
+  $("#setCode").style.display = c.mode === "code" ? "" : "none";
+  $("#setApi").style.display = c.mode === "api" ? "" : "none";
+  $("#sTest").style.display = c.mode === "off" ? "none" : "";
+  $("#agyInfo").innerHTML = S.agy_cli
+    ? `<span class="ok-msg">✓ Máy có Antigravity CLI</span> <span class="muted">${S.agy_cli}</span>`
+    : S.antigravity_app
+      ? `<span class="ok-msg">✓ Máy có Antigravity App</span> <span class="muted">${S.antigravity_app}</span> — dùng cách copy lệnh dán vào chat Antigravity.`
+      : `<span class="muted">Máy này chưa có lệnh agy — dùng cách copy lệnh dán vào Antigravity (App hoặc IDE).</span>`;
+  $("#sAgyAuto").checked = !!c.agy_auto; $("#sAgyAuto").disabled = !S.agy_cli;
+  $("#cliInfo").innerHTML = S.claude_cli ? `<span class="ok-msg">✓ Máy có Claude Code</span> <span class="muted">${S.claude_cli}</span>`
+    : `<span class="muted">Máy này chưa có lệnh claude — dùng cách copy lệnh dán vào Claude Code (app desktop hoặc terminal).</span>`;
+  $("#sCodeAuto").checked = !!c.code_auto; $("#sCodeAuto").disabled = !S.claude_cli;
+  $("#sModel").innerHTML = S.models.map(m => `<option value="${m.id}" ${m.id === c.model ? "selected" : ""}>${m.label}</option>`).join("");
+  $("#keyInfo").innerHTML = c.has_key ? `<span class="ok-msg">✓ Đã lưu key</span> ${c.key_hint}`
+    : c.env_key ? "Đang dùng biến môi trường ANTHROPIC_API_KEY" : "Chưa có key";
+}
+["sTheme", "sFont", "sLang"].forEach(id => $$(`#${id} a`).forEach(a => a.onclick = () =>
+  saveSet({[{sTheme: "theme", sFont: "font", sLang: "lang"}[id]]: a.dataset.v})));
+$$("[name=cmode]").forEach(r => r.onchange = () => { $("#sTestMsg").textContent = ""; saveSet({claude: {mode: r.value}}); });
+$("#sAgyAuto").onchange = e => saveSet({claude: {agy_auto: e.target.checked}});
+$("#sCodeAuto").onchange = e => saveSet({claude: {code_auto: e.target.checked}});
+$("#sModel").onchange = e => saveSet({claude: {model: e.target.value}});
+$("#sKeySave").onclick = async () => { const k = $("#sKey").value.trim(); if (!k) return; $("#sKey").value = ""; await saveSet({claude: {api_key: k}}); $("#sTest").click(); };
+$("#sKeyClear").onclick = () => confirm("Xóa API key đã lưu trên máy này?") && saveSet({claude: {clear_key: true}});
+$("#sTest").onclick = async () => {
+  $("#sTestMsg").className = "small muted"; $("#sTestMsg").textContent = "Đang kiểm tra…";
+  const r = await api("/api/settings/test", {});
+  $("#sTestMsg").className = "small " + (r.ok ? "ok-msg" : "err-msg"); $("#sTestMsg").textContent = r.msg;
+};
+$$(".gosettings").forEach(a => a.onclick = () => gotoPage("settings"));
+const runClaude = async task => { await api(`/api/p/${cur}/claude/run`, {task}); await poll(); if (task === "recap") recapPreview(); };
+$("#quitApp").onclick = async () => {
+  if (!confirm("Tắt Quick Delog? Các việc đang chạy sẽ dừng.")) return;
+  await api("/api/quit", {});
+  document.body.innerHTML = `<div style="padding:60px;text-align:center"><h2>${T("Quick Delog đã tắt.")}</h2><p class="muted">${T("Mở lại bằng biểu tượng Quick Delog trên Desktop.")}</p></div>`;
+};
+$("#runSelect").onclick = () => runClaude("select");
+$("#runRecap").onclick = () => runClaude("recap");
+
+// ---------------- tien do
+let polling = false;
+async function poll() {
+  if (polling) return; polling = true;
+  while (true) {
+    const s = await api(`/api/p/${encodeURIComponent(cur)}/status`);
+    $("#jobTask").textContent = s.running ? `⏳ ${s.task}` : s.error ? "⚠ lỗi" : "";
+    $("#jobBar").style.width = Math.round((s.running ? s.progress : 0) * 100) + "%";
+    $("#jobMsg").textContent = s.error || s.msg;
+    $("#log").textContent = s.log.join("\n");
+    if (!s.running) break;
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  polling = false; await load();
+}
+$("#logBtn").onclick = () => $("#log").classList.toggle("hide");
+function toast(m) { $("#jobMsg").textContent = m; }
+
+(async () => {
+  S = await api("/api/settings"); applySettings(); renderSettings();
+  const i = await api("/api/info");
+  $("#nvenc").textContent = i.hw === "videotoolbox" ? "Apple GPU ✓" : i.nvenc ? "GPU NVENC ✓" : "CPU encode";
+  $("#aboutVer").textContent = `${i.app} · ${i.version} · ${i.author}`;
+  await loadProjects(); if (cur) poll();
+})();
