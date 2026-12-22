@@ -82,13 +82,15 @@ fetch_ffmpeg() {
 # ------------------------------------------------------------------ 3. Build 1 kien truc -> .app -> .dmg
 build_arch() {
   local arch="$1" # arm64 | x86_64
-  local py_spec uv_plat label dmg_name
+  local uv_arch py_spec uv_plat label dmg_name
   if [[ "$arch" == "arm64" ]]; then
+    uv_arch="aarch64"
     py_spec="cpython-3.11-macos-aarch64-none"
     uv_plat="aarch64-apple-darwin"
     label="Apple Silicon (M1-M4)"
     dmg_name="QuickDelog_${VERSION}_macOS_AppleSilicon_arm64.dmg"
   else
+    uv_arch="x86_64"
     py_spec="cpython-3.11-macos-x86_64-none"
     uv_plat="x86_64-apple-darwin"
     label="Intel (x86_64)"
@@ -107,15 +109,29 @@ build_arch() {
   log "[$arch] Chep ma nguon Quick Delog..."
   rsync -a --exclude '__pycache__' --exclude '*.pyc' "$ROOT/app" "$ROOT/assets" "$ROOT/skill" "$res/"
 
-  # Tai va chep Python 3.11 doc lap dung kien truc
+  # Tai va chep Python 3.11 doc lap dung kien truc (khong dung `uv python find` vi loi cross-arch)
   log "[$arch] Chuan bi Python 3.11 ($py_spec)..."
-  uv python install "$py_spec"
-  local py_exe
-  py_exe="$(uv python find "$py_spec")"
-  local py_root
-  py_root="$(cd "$(dirname "$py_exe")/.." && pwd)"
-  rsync -a --exclude '__pycache__' --exclude 'test' --exclude 'idle_test' --exclude 'idlelib' --exclude 'ensurepip' \
-    "$py_root/" "$res/python/"
+  local py_dir py_root=""
+  py_dir="$(uv python dir)"
+  uv python install "$py_spec" || true
+  py_root="$(ls -d "${py_dir}"/cpython-3.11.*-macos-"${uv_arch}"-none 2>/dev/null | sort | tail -n 1 || true)"
+  if [[ -n "$py_root" && -d "$py_root" ]]; then
+    rsync -a --exclude '__pycache__' --exclude 'test' --exclude 'idle_test' --exclude 'idlelib' --exclude 'ensurepip' \
+      "$py_root/" "$res/python/"
+  else
+    log "[$arch] Tai truc tiep python-build-standalone (${uv_plat})..."
+    local py_cache="$CACHE/python_${arch}"
+    if [[ ! -d "$py_cache/python" ]]; then
+      mkdir -p "$py_cache"
+      local py_url
+      py_url="$(python3 -c "import json, urllib.request; rel=json.loads(urllib.request.urlopen(urllib.request.Request('https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest', headers={'User-Agent':'QuickDelog'})).read()); print(next(a['browser_download_url'] for a in rel['assets'] if a['name'].startswith('cpython-3.11.') and '${uv_plat}-install_only_stripped.tar.gz' in a['name']))")"
+      curl -fL --retry 3 "$py_url" -o "$py_cache/python.tar.gz"
+      tar -xzf "$py_cache/python.tar.gz" -C "$py_cache"
+      rm -f "$py_cache/python.tar.gz"
+    fi
+    rsync -a --exclude '__pycache__' --exclude 'test' --exclude 'idle_test' --exclude 'idlelib' --exclude 'ensurepip' \
+      "$py_cache/python/" "$res/python/"
+  fi
 
   # Cai thu vien Python dung kien truc CPU dich (cross-platform wheel)
   local site_dir="$res/python/lib/python3.11/site-packages"

@@ -85,11 +85,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          REPO="${{ github.repository }}"
           TAG="${{ inputs.tag || github.ref_name }}"
           NOTES="${{ inputs.notes || 'Phát hành Quick Delog - BY MEDIA THÁI BÌNH' }}"
           ls -lh release-files/
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-files/* --clobber
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-files/* --repo "$REPO" --clobber
           else
-            gh release create "$TAG" release-files/* --title "Quick Delog $TAG" --notes "$NOTES"
+            gh release create "$TAG" release-files/* --repo "$REPO" --title "Quick Delog $TAG" --notes "$NOTES"
           fi
