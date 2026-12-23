@@ -4,6 +4,18 @@ import os, subprocess
 from . import config, color
 
 _HW = None
+_ON_PROC = None
+_OFF_PROC = None
+_IS_CANCEL = None
+
+
+class JobCancelled(RuntimeError):
+    pass
+
+
+def set_hooks(on_proc, off_proc, is_cancel):
+    global _ON_PROC, _OFF_PROC, _IS_CANCEL
+    _ON_PROC, _OFF_PROC, _IS_CANCEL = on_proc, off_proc, is_cancel
 
 
 def hw():
@@ -18,20 +30,33 @@ def nvenc():
 
 
 def run_ffmpeg(args, duration, on_progress=None):
-    """Chay ffmpeg voi -progress, goi on_progress(0..1)."""
+    """Chay ffmpeg voi -progress, goi on_progress(0..1). Ho tro huy ngang."""
+    if _IS_CANCEL and _IS_CANCEL():
+        raise JobCancelled("Đã dừng theo yêu cầu.")
     cmd = [config.FFMPEG, "-hide_banner", "-v", "error", "-y", "-progress", "pipe:1", "-nostats"] + args
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                          encoding="utf-8", errors="replace", **config.NO_WIN)
-    for line in p.stdout:
-        if line.startswith("out_time_us=") and duration and on_progress:
-            try:
-                on_progress(min(1.0, int(line.split("=")[1]) / 1e6 / duration))
-            except ValueError:
-                pass
-    err = p.stderr.read()
-    p.wait()
-    if p.returncode != 0:
-        raise RuntimeError(err.strip()[-800:])
+    if _ON_PROC:
+        _ON_PROC(p)
+    try:
+        for line in p.stdout:
+            if _IS_CANCEL and _IS_CANCEL():
+                p.kill()
+                raise JobCancelled("Đã dừng theo yêu cầu.")
+            if line.startswith("out_time_us=") and duration and on_progress:
+                try:
+                    on_progress(min(1.0, int(line.split("=")[1]) / 1e6 / duration))
+                except ValueError:
+                    pass
+        err = p.stderr.read()
+        p.wait()
+        if _IS_CANCEL and _IS_CANCEL():
+            raise JobCancelled("Đã dừng theo yêu cầu.")
+        if p.returncode != 0:
+            raise RuntimeError(err.strip()[-800:])
+    finally:
+        if _OFF_PROC:
+            _OFF_PROC(p)
 
 
 def enforce_cap(keep_project=None, cap_gb=None):
@@ -75,9 +100,18 @@ def make_proxy(clip, out_path, lut=None, on_progress=None):
         venc = ["-c:v", "h264_videotoolbox", "-q:v", "65", "-allow_sw", "1"]
     else:
         venc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "24"]
+    part = out_path + ".part.mp4"
     args = ["-i", clip["path"], "-map", "0:v:0", "-map", "0:a:0?", "-vf", ",".join(vf),
             *venc, "-g", "15", "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart",
-            out_path + ".part.mp4"]
-    run_ffmpeg(args, clip["duration"], on_progress)
-    os.replace(out_path + ".part.mp4", out_path)
+            part]
+    try:
+        run_ffmpeg(args, clip["duration"], on_progress)
+        os.replace(part, out_path)
+    except Exception:
+        if os.path.exists(part):
+            try:
+                os.remove(part)
+            except OSError:
+                pass
+        raise
     return out_path

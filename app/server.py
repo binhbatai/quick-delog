@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Quick Delog (EventCut) - may chu web cuc bo. Chay: run.bat -> http://127.0.0.1:8787"""
 import hashlib, mimetypes, os, shutil, subprocess, threading, time
-from fastapi import FastAPI, HTTPException, Body
+from fastapi import FastAPI, HTTPException, Body, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from . import appsettings, capcut, claude_api, claude_bridge, color, config, jobs, project, recap, render, updater
@@ -201,6 +201,142 @@ def get_project(name: str):
 @app.get("/api/p/{name}/status")
 def status(name: str):
     return jobs._st(name)
+
+
+@app.post("/api/p/{name}/cancel")
+def cancel_job(name: str):
+    return jobs.cancel(name)
+
+
+@app.post("/api/p/{name}/rename")
+def rename_proj(name: str, body: dict = Body(...)):
+    if jobs._st(name)["running"]:
+        raise HTTPException(409, "Đang có tác vụ chạy — hãy dừng trước khi đổi tên sự kiện.")
+    try:
+        new_name = project.rename(name, body.get("new_name", ""))
+        return {"ok": True, "name": new_name}
+    except (ValueError, FileNotFoundError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/p/{name}/delete")
+def delete_proj(name: str):
+    if jobs._st(name)["running"]:
+        raise HTTPException(409, "Đang có tác vụ chạy — hãy dừng trước khi xóa sự kiện.")
+    try:
+        project.delete(name)
+        return {"ok": True}
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e))
+
+
+@app.post("/api/p/{name}/upload")
+async def upload_video(name: str, request: Request, filename: str = "video.mp4"):
+    """Nhan video keo-tha tu trinh duyet (streaming, khong ton RAM)."""
+    _p(name)
+    base = os.path.basename(filename).strip()
+    ext = os.path.splitext(base)[1].lower()
+    if ext not in config.VIDEO_EXT:
+        raise HTTPException(400, f"Định dạng không hỗ trợ: {base}")
+    udir = project.pdir(name, "uploads")
+    os.makedirs(udir, exist_ok=True)
+    dst = os.path.join(udir, base)
+    if os.path.exists(dst):
+        stem, e = os.path.splitext(base)
+        i = 2
+        while os.path.exists(os.path.join(udir, f"{stem}_{i}{e}")):
+            i += 1
+        dst = os.path.join(udir, f"{stem}_{i}{e}")
+    with open(dst, "wb") as out:
+        async for chunk in request.stream():
+            if chunk:
+                out.write(chunk)
+
+    def fn(s):
+        if dst not in s["sources"]:
+            s["sources"].append(dst)
+        if dst in s.get("excluded", []):
+            s["excluded"].remove(dst)
+    project.update(name, fn)
+    return {"ok": True, "path": dst, "name": os.path.basename(dst)}
+
+
+@app.post("/api/luts/upload")
+async def upload_lut(request: Request, filename: str = "custom.cube"):
+    """Nhan file LUT .cube keo-tha tu trinh duyet."""
+    base = os.path.basename(filename).strip()
+    if not base.lower().endswith(".cube"):
+        raise HTTPException(400, "Chỉ nhận file LUT định dạng .cube")
+    os.makedirs(config.USER_LUTS, exist_ok=True)
+    dst = os.path.join(config.USER_LUTS, base)
+    with open(dst, "wb") as out:
+        async for chunk in request.stream():
+            if chunk:
+                out.write(chunk)
+    return {"ok": True, "added": base, "luts": color.lut_library()}
+
+
+@app.get("/api/storage")
+def storage_info():
+    """Thong ke dung luong proxy & renders dang chiem tren o cung."""
+    proxy_bytes, proxy_count, render_bytes = 0, 0, 0
+    if os.path.isdir(config.PROJECTS):
+        for proj in os.listdir(config.PROJECTS):
+            pdir = os.path.join(config.PROJECTS, proj)
+            if not os.path.isdir(pdir):
+                continue
+            pr = os.path.join(pdir, "proxies")
+            if os.path.isdir(pr):
+                for f in os.listdir(pr):
+                    fp = os.path.join(pr, f)
+                    if os.path.isfile(fp):
+                        proxy_bytes += os.path.getsize(fp)
+                        proxy_count += 1
+            rd = os.path.join(pdir, "renders")
+            if os.path.isdir(rd):
+                for dp, _, fns in os.walk(rd):
+                    for f in fns:
+                        fp = os.path.join(dp, f)
+                        if os.path.isfile(fp):
+                            render_bytes += os.path.getsize(fp)
+    return {"proxy_mb": round(proxy_bytes / 1e6, 1), "proxy_count": proxy_count,
+            "render_mb": round(render_bytes / 1e6, 1), "projects_dir": config.PROJECTS,
+            "cap_gb": config.PROXY_CAP_GB}
+
+
+@app.post("/api/storage/clear-proxies")
+def clear_proxies():
+    """Xoa toan bo file proxy tam (khong anh huong file goc hay du an; co the tao lai bat ky luc nao)."""
+    if jobs.running_any():
+        raise HTTPException(409, "Đang có tác vụ chạy — đợi xong hoặc bấm Dừng trước khi dọn proxy.")
+    removed, freed = 0, 0
+    if os.path.isdir(config.PROJECTS):
+        for proj in os.listdir(config.PROJECTS):
+            pdir = os.path.join(config.PROJECTS, proj)
+            pr = os.path.join(pdir, "proxies")
+            if os.path.isdir(pr):
+                for f in os.listdir(pr):
+                    fp = os.path.join(pr, f)
+                    if os.path.isfile(fp):
+                        try:
+                            freed += os.path.getsize(fp)
+                            os.remove(fp)
+                            removed += 1
+                        except OSError:
+                            pass
+            pj = os.path.join(pdir, "project.json")
+            if os.path.exists(pj):
+                try:
+                    def _clr(s):
+                        for c in s.get("clips", []):
+                            c["proxy"] = None
+                            c.pop("proxy_lut", None)
+                            if c.get("status") == "proxy":
+                                c["status"] = "new"
+                    project.update(proj, _clr)
+                except Exception:
+                    pass
+    return {"ok": True, "removed": removed, "freed_mb": round(freed / 1e6, 1)}
 
 
 @app.post("/api/p/{name}/sources")

@@ -11,8 +11,11 @@
 <header>
   <div class="brand"><img src="/static/logo.svg" alt=""><span>Quick <b>Delog</b></span><small>BY MEDIA THÁI BÌNH</small></div>
   <select id="projSel" data-tip="Chuyển đổi giữa các sự kiện / dự án bạn đã tạo"></select>
+  <button id="renProj" class="ghost iconbtn" data-tip="Đổi tên sự kiện đang mở">✎</button>
+  <button id="delProj" class="ghost danger iconbtn" data-tip="Xóa sự kiện đang mở (chỉ xóa dự án & proxy, KHÔNG xóa video gốc)">🗑</button>
   <button id="newProj" class="ghost" data-tip="Tạo một dự án sự kiện mới để quản lý video riêng biệt">+ Sự kiện mới</button>
   <div class="spacer"></div>
+  <button id="btnGuide" class="ghost" data-tip="Mở hướng dẫn sử dụng nhanh cho người mới (các bước & phím tắt)">? Hướng dẫn</button>
   <span id="nvenc" class="pill" data-tip="Trạng thái tăng tốc phần cứng bằng GPU khi tạo proxy và xuất video"></span>
 </header>
 
@@ -39,7 +42,15 @@
         <button data-run="proxy" data-tip="Tạo bản video nhẹ (540p) giúp xem và cắt cảnh siêu mượt trên trình duyệt">Tạo proxy</button>
         <button data-run="analyze" data-tip="Quét tự động độ rung, độ nét, ánh sáng và gom các cảnh quay trùng nhau">Phân tích</button>
         <button data-run="all" data-tip="Chạy liền 3 bước: đọc thông số video → tạo proxy → phân tích chất lượng">▶ Chạy tất cả</button>
+        <button id="quickDelogBtn" class="quickbtn" data-tip="Chế độ nhanh 1 chạm: tự áp LUT chuẩn và xuất thẳng file MP4 giống file gốc">⚡ Delog nhanh</button>
         <button id="addLutBtn" class="primary" data-tip="Đưa đúng các video đã tích chọn sang bước 2 (Màu & LUT) để áp màu">ADD LUT →</button>
+      </div>
+      <div id="hintFootage" class="next-hint small"></div>
+      <div id="dropEmpty" class="drop-empty hide">
+        <div class="drop-ic">🎬</div>
+        <b>Kéo thả video vào đây hoặc bấm Import để bắt đầu</b>
+        <span class="muted small">Hỗ trợ MP4, MOV, MXF, MKV… Bạn cũng có thể kéo thả trực tiếp file LUT <code>.cube</code> bất cứ lúc nào.</span>
+        <button id="importEmptyBtn" class="primary" style="margin-top:6px">＋ Chọn video từ máy tính</button>
       </div>
       <div id="sources" class="chips"></div>
       <div class="split">
@@ -72,8 +83,10 @@
         <button id="useNone" class="ghost" data-tip="Bỏ chọn toàn bộ video">Bỏ tick tất cả</button>
         <div class="spacer"></div>
         <button id="clearUnused" class="danger" data-tip="Loại các clip đang bỏ tick khỏi dự án (file gốc trên ổ đĩa vẫn giữ nguyên)">Clear SRC không dùng</button>
+        <button id="colorToExport" class="ghost" data-tip="Bỏ qua bước cắt cảnh, chuyển thẳng sang Bước 5 (Xuất nguyên clip đã khử màu)">Sang Xuất ngay →</button>
         <button id="toSelect" class="primary" data-tip="Tự tạo proxy còn thiếu cho các clip đã chọn rồi chuyển sang bước 3 (Chọn cảnh)">Đưa clip đã tick sang Chọn cảnh →</button>
       </div>
+      <div class="next-hint small">👉 <b>Bước tiếp theo:</b> Nhấp vào ảnh từng clip để phóng to soi màu. Nếu chỉ cần xuất nguyên clip đã Delog, bấm <b>Sang Xuất ngay →</b>; nếu muốn cắt lọc đoạn đẹp, bấm <b>Đưa clip đã tick sang Chọn cảnh →</b>.</div>
       <p class="muted small">App tự đọc metadata (XML của Sony, tag của Canon/DJI/Apple…) để nhận ra S-Log3, HLG, C-Log, D-Log…
         rồi đề xuất LUT ★. Nhấp vào ảnh clip để phóng to xem màu rõ hơn (nhấp ra ngoài để quay về). Bấm <b>＋ Thêm LUT</b> để nạp thêm file <code>.cube</code> từ máy tính (app cũng tự đọc thêm LUT đã cài trong CapCut).
         Trong project CapCut, LUT được gắn vào từng clip nên vẫn tắt hoặc đổi được.</p>
@@ -98,6 +111,7 @@
           <span class="muted small">Bấm vào clip → kéo 2 đầu thanh cắt → <b>＋ Thêm đoạn</b>. Một clip có thể cắt nhiều đoạn.</span>
           <div class="spacer"></div>
           <button id="mProxy" class="ghost" data-tip="Tạo bản video nhẹ cho các clip chưa có proxy để tua và cắt mượt hơn">Tạo proxy còn thiếu</button>
+          <button id="selectToExport" class="primary" data-tip="Cắt xong rồi? Chuyển sang Bước 5 để xuất video hoặc ghi vào CapCut">Sang Xuất →</button>
         </div>
         <div id="proxyDoneBanner" class="proxy-banner hide"></div>
         <div id="mclips" class="clipgrid big"></div>
@@ -195,6 +209,7 @@
               <button class="ghost" id="pickOut" data-tip="Mở cửa sổ chọn thư mục lưu file xuất">…</button></span></label>
           </div>
           <button id="mp4" class="primary" data-tip="Bắt đầu xuất video theo các thông số đã chọn">Xuất video</button>
+          <div id="exportDoneBanner" class="proxy-banner hide" style="margin-top:10px"></div>
           <div id="outputs" class="small"></div>
         </div>
         <div class="box">
@@ -240,6 +255,14 @@
           <h3>Ngôn ngữ</h3>
           <div class="setrow"><span>Ngôn ngữ giao diện</span>
             <div class="seg" id="sLang"><a data-v="vi">Tiếng Việt</a><a data-v="en">English</a></div></div>
+        </div>
+        <div class="box">
+          <h3>Bộ nhớ tạm (Proxy)</h3>
+          <div id="stProxyInfo" class="small muted" style="margin-bottom:8px">Đang tính dung lượng…</div>
+          <div class="row">
+            <button id="btnClearProxy" class="ghost danger" data-tip="Xóa toàn bộ file proxy tạm để giải phóng ổ cứng (không ảnh hưởng video gốc, có thể tạo lại bất cứ lúc nào)">🧹 Dọn toàn bộ Proxy</button>
+            <button id="btnOpenProjects" class="ghost" data-tip="Mở thư mục chứa các dự án và file xuất trên máy tính">📁 Mở thư mục dự án</button>
+          </div>
         </div>
         <div class="box">
           <h3>Giới thiệu</h3>
@@ -304,6 +327,7 @@
 <footer>
   <div id="jobTask"></div>
   <div class="bar"><div id="jobBar"></div></div>
+  <button id="btnCancelJob" class="ghost danger hide" style="padding:2px 9px;font-size:12px" data-tip="Dừng ngay tác vụ đang chạy (tạo proxy, phân tích hoặc xuất video)">⏹ Dừng</button>
   <div id="jobMsg" class="muted small"></div>
   <span class="credit small muted">Quick Delog · Ver Beta · Phát triển bởi Media Thái Bình</span>
   <a id="logBtn" class="small">nhật ký</a>
@@ -359,6 +383,44 @@
     <span class="muted small">Nhấp ra ngoài để đóng</span>
   </div>
 </dialog>
+<dialog id="dlgQuick">
+  <h3>⚡ Delog &amp; Xuất nhanh (1 chạm)</h3>
+  <p id="qdSummary" class="small muted"></p>
+  <div id="qdLuts" class="small" style="margin:6px 0 10px"></div>
+  <label class="chk"><input type="radio" name="qdmode" value="each" checked> Xuất từng video riêng (tên gốc + <code>_delog.mp4</code>)</label>
+  <label class="chk" style="margin-top:4px"><input type="radio" name="qdmode" value="merge"> Gom tất cả thành 1 video duy nhất</label>
+  <label>Thư mục lưu file xuất <span class="pick"><input id="qdOut" placeholder="mặc định: thư mục renders của sự kiện">
+    <button type="button" class="ghost" id="qdPickOut">…</button></span></label>
+  <p class="small muted">Thông số xuất: <b>Tự khớp độ phân giải, FPS &amp; bitrate file gốc · H.264 / MP4</b>.</p>
+  <menu>
+    <button id="qdCancel" class="ghost">Hủy</button>
+    <button id="qdGo" class="primary">⚡ Bắt đầu Delog &amp; Xuất</button>
+  </menu>
+</dialog>
+
+<dialog id="dlgGuide" style="max-width:640px">
+  <div class="row" style="margin-bottom:8px">
+    <h3 style="margin:0">Hướng dẫn sử dụng nhanh Quick Delog</h3>
+    <div class="spacer"></div>
+    <button id="guideClose" class="ghost">✕</button>
+  </div>
+  <div class="guide-steps small">
+    <div><b>Bước 1 · Nhập Footage:</b> Kéo thả video thẳng vào cửa sổ app hoặc bấm <b>Import</b>. Tích chọn các clip muốn làm → bấm <b>ADD LUT →</b> (hoặc bấm <b>⚡ Delog nhanh</b> nếu muốn xuất thẳng ngay!).</div>
+    <div><b>Bước 2 · Màu &amp; LUT:</b> App tự nhận biết S-Log3, C-Log3, D-Log M, Apple Log và gắn sẵn LUT Rec.709. Nhấp vào ảnh clip để <b>phóng to xem màu</b> (nhấp ra ngoài để đóng). Bấm <b>＋ Thêm LUT</b> hoặc kéo thả file <code>.cube</code> để thêm LUT riêng.</div>
+    <div><b>Bước 3 · Chọn cảnh (tùy chọn):</b> Bấm vào từng clip → kéo 2 đầu thanh đỏ (hoặc dùng phím <code>I</code> đặt điểm vào, <code>O</code> đặt điểm ra, <code>Space</code> phát/dừng) → bấm <b>＋ Thêm đoạn</b>.</div>
+    <div><b>Bước 4 · Xuất:</b> Mặc định đã tự khớp đúng <b>độ phân giải, FPS, tốc độ bit file gốc (H.264 / MP4)</b>. Chọn <b>Xuất video</b> hoặc sang cột <b>Project CapCut → ＋ Tạo project mới</b> để mở thẳng trong CapCut.</div>
+  </div>
+  <p class="muted small" style="margin-top:10px">💡 Mẹo: Rê chuột lên bất kỳ nút nào để xem giải thích ngắn. Nhấp chuột ra ngoài hộp thoại này để đóng.</p>
+</dialog>
+
+<div id="dropMask" class="drop-mask hide">
+  <div class="drop-box">
+    <div style="font-size:38px">📂</div>
+    <b>Thả file Video hoặc LUT (.cube) vào đây</b>
+    <span class="muted small">Video sẽ tự thêm vào sự kiện hiện tại · File .cube sẽ tự thêm vào thư viện LUT</span>
+  </div>
+</div>
+
 <div id="tipBox" role="tooltip"></div>
 <script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>

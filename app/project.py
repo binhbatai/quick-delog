@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Luu/doc trang thai mot du an su kien (projects/<ten>/project.json)."""
-import json, os, re, threading, time, unicodedata
+import json, os, re, shutil, threading, time, unicodedata
 from . import config
 
 _lock = threading.RLock()
@@ -70,3 +70,37 @@ def list_all():
         if os.path.exists(pdir(n, "project.json")):
             out.append((os.path.getmtime(pdir(n, "project.json")), n))
     return [n for _, n in sorted(out, reverse=True)]
+
+
+def rename(old_name, new_name):
+    new_name = slug(new_name)
+    if not new_name:
+        raise ValueError("Tên sự kiện không hợp lệ.")
+    if new_name == old_name:
+        return old_name
+    old_dir = pdir(old_name)
+    new_dir = pdir(new_name)
+    if not os.path.isdir(old_dir):
+        raise FileNotFoundError("Không tìm thấy sự kiện.")
+    if os.path.exists(new_dir):
+        raise ValueError(f"Sự kiện '{new_name}' đã tồn tại.")
+    with _lock:
+        os.rename(old_dir, new_dir)
+        st = load(new_name)
+        st["name"] = new_name
+        if st.get("recap", {}).get("title") == old_name:
+            st["recap"]["title"] = new_name
+        for c in st.get("clips", []):
+            if c.get("proxy") and old_dir in c["proxy"]:
+                c["proxy"] = c["proxy"].replace(old_dir, new_dir, 1)
+        save(st)
+    return new_name
+
+
+def delete(name):
+    d = pdir(name)
+    if not os.path.isdir(d):
+        raise FileNotFoundError("Không tìm thấy sự kiện.")
+    with _lock:
+        shutil.rmtree(d)
+    return True

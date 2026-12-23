@@ -60,17 +60,23 @@ def detect_profile(meta_txt, vstream, tags):
 
 
 def lut_library():
-    """Tat ca LUT .cube: LUT da import trong CapCut + thu muc EventCut/luts."""
+    """Tat ca LUT .cube: LUT trong CapCut + LUT nguoi dung them + LUT cai san cua app."""
     out = []
-    for base, origin in ((config.CAPCUT_LUTS, "CapCut"), (config.USER_LUTS, "EventCut")):
+    seen = set()
+    for base, origin in ((config.CAPCUT_LUTS, "CapCut"), (config.USER_LUTS, "Của bạn"),
+                         (config.BUILTIN_LUTS, "Mặc định")):
         if not os.path.isdir(base):
             continue
         for dp, _, fn in os.walk(base):
             for f in fn:
                 if f.lower().endswith(".cube"):
                     p = os.path.join(dp, f).replace("\\", "/")
+                    if p.lower() in seen:
+                        continue
+                    seen.add(p.lower())
                     out.append({"path": p, "name": os.path.splitext(f)[0], "origin": origin})
-    out.sort(key=lambda x: (x["origin"] != "CapCut", x["name"].lower()))
+    order = {"Của bạn": 0, "CapCut": 1, "Mặc định": 2}
+    out.sort(key=lambda x: (order.get(x["origin"], 9), x["name"].lower()))
     return out
 
 

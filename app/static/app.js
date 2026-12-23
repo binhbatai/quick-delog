@@ -63,6 +63,7 @@ $$("#steps a").forEach(a => a.onclick = () => {
   $$(".page").forEach(p => p.classList.toggle("on", p.id === "page-" + a.dataset.page));
   if (a.dataset.page === "export") loadCapcut();
   if (a.dataset.page === "recap") recapPreview();
+  if (a.dataset.page === "settings") loadStorage();
 });
 
 // ---------------- du an
@@ -71,10 +72,32 @@ async function loadProjects() {
   $("#projSel").innerHTML = list.map(n => `<option>${n}</option>`).join("") || "<option value=''>(chưa có sự kiện)</option>";
   if (!list.includes(cur)) cur = list[0] || "";
   $("#projSel").value = cur;
+  $("#renProj").disabled = !cur; $("#delProj").disabled = !cur;
   if (cur) await load(); else $("#dlgNew").showModal();
 }
 $("#projSel").onchange = e => { cur = localStorage.ec_proj = e.target.value; load(); };
 $("#newProj").onclick = () => $("#dlgNew").showModal();
+$("#renProj").onclick = async () => {
+  if (!cur) return;
+  const nn = prompt("Nhập tên mới cho sự kiện:", cur);
+  if (!nn || !nn.trim() || nn.trim() === cur) return;
+  const r = await api(`/api/p/${encodeURIComponent(cur)}/rename`, {new_name: nn.trim()});
+  cur = localStorage.ec_proj = r.name;
+  toast(`Đã đổi tên sự kiện thành "${r.name}"`);
+  await loadProjects();
+};
+$("#delProj").onclick = async () => {
+  if (!cur) return;
+  if (!confirm(`Xóa sự kiện "${cur}" và toàn bộ proxy của sự kiện này?\n(File video gốc trên ổ đĩa KHÔNG bị xóa.)`)) return;
+  await api(`/api/p/${encodeURIComponent(cur)}/delete`, {});
+  toast(`Đã xóa sự kiện "${cur}"`);
+  cur = ""; localStorage.removeItem("ec_proj"); selClip = null; footSel.clear();
+  await loadProjects();
+};
+$("#btnGuide").onclick = () => $("#dlgGuide").showModal();
+$("#guideClose").onclick = () => $("#dlgGuide").close();
+bindBackdropClose($("#dlgGuide"));
+bindBackdropClose($("#dlgQuick"));
 const addTo = (el, xs) => { const cur0 = el.value.split(";").map(x => x.trim()).filter(Boolean); el.value = [...new Set([...cur0, ...xs])].join("; "); };
 $("#pickNewSrc").onclick = async () => { const r = await api("/api/pick-folder", {}); if (r.path) addTo($("#newSrc"), [r.path]); };
 $("#pickNewFiles").onclick = async () => { const r = await api("/api/pick-folder", {multi: true}); if (r.paths?.length) addTo($("#newSrc"), r.paths); };
@@ -151,8 +174,109 @@ $("#chkAllClips").onchange = e => {
   syncFootSelUI();
 };
 
+$("#importEmptyBtn").onclick = () => $("#importBtn").click();
+$("#colorToExport").onclick = () => { which = "delog"; $$("#which a").forEach(x => x.classList.toggle("on", x.dataset.w === "delog")); gotoPage("export"); whichUI(); };
+$("#selectToExport").onclick = () => { which = "selects"; $$("#which a").forEach(x => x.classList.toggle("on", x.dataset.w === "selects")); gotoPage("export"); whichUI(); };
+
+// ---------------- Che do nhanh 1 cham: Delog & Xuat ngay
+let QD_IDS = [];
+$("#quickDelogBtn").onclick = () => {
+  if (!P || !P.clips.length) { alert("Chưa có video nào — hãy bấm Import hoặc kéo thả video vào trước."); return; }
+  const picked = [...footSel].filter(id => P.clips.some(c => c.id === id));
+  const clips = picked.length ? P.clips.filter(c => picked.includes(c.id)) : P.clips;
+  QD_IDS = clips.map(c => c.id);
+  const resSet = [...new Set(clips.map(c => `${c.width}×${c.height}`))].join(", ");
+  const fpsSet = [...new Set(clips.map(c => `${c.fps}fps`))].join(", ");
+  $("#qdSummary").textContent = `Sẽ Delog & xuất ${clips.length} video (${picked.length ? "đang tích chọn" : "toàn bộ sự kiện"}) · ${resSet} · ${fpsSet}.`;
+  const camLines = [...new Set(clips.map(c => {
+    const cam = P.cameras[c.cam_key] || {};
+    const lut = "clip_lut" in c ? c.clip_lut : (cam.delog ? cam.lut : null);
+    const lname = lut ? lut.split("/").pop() : "Không áp LUT (giữ nguyên màu)";
+    return `• <b>${c.camera}</b> (${c.profile.label}) → <code>${lname}</code>`;
+  }))];
+  $("#qdLuts").innerHTML = camLines.join("<br>");
+  $("#qdOut").value = localStorage.ec_out || "";
+  $$("[name=qdmode]").forEach(r => r.disabled = clips.length <= 1);
+  $("[name=qdmode][value=each]").checked = true;
+  $("#dlgQuick").showModal();
+};
+$("#qdPickOut").onclick = async () => { const r = await api("/api/pick-folder", {}); if (r.path) { $("#qdOut").value = r.path; localStorage.ec_out = r.path; } };
+$("#qdCancel").onclick = () => $("#dlgQuick").close();
+$("#qdGo").onclick = async () => {
+  const mode = $("[name=qdmode]:checked").value;
+  const outdir = $("#qdOut").value.trim();
+  if (outdir) localStorage.ec_out = outdir;
+  $("#dlgQuick").close();
+  await api(`/api/p/${cur}/clip`, {use_only: QD_IDS});
+  await api(`/api/p/${cur}/settings`, {export: {auto_source: true, resolution: "source", fps: "source", bitrate: "source", codec: "h264", format: "mp4", quality_source: "original"}});
+  which = "delog"; $$("#which a").forEach(x => x.classList.toggle("on", x.dataset.w === "delog"));
+  gotoPage("export");
+  await api(`/api/p/${cur}/export/delog`, {mode, outdir});
+  poll();
+};
+
+// ---------------- Keo tha (Drag & Drop) video & file LUT .cube truc tiep vao app
+(() => {
+  const mask = $("#dropMask");
+  let depth = 0;
+  const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+  window.addEventListener("dragenter", e => { if (!hasFiles(e)) return; e.preventDefault(); depth++; mask.classList.remove("hide"); });
+  window.addEventListener("dragover", e => { if (!hasFiles(e)) return; e.preventDefault(); });
+  window.addEventListener("dragleave", e => { if (!hasFiles(e)) return; depth = Math.max(0, depth - 1); if (!depth) mask.classList.add("hide"); });
+  window.addEventListener("drop", async e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); depth = 0; mask.classList.add("hide");
+    const files = [...e.dataTransfer.files];
+    if (!files.length) return;
+    const luts = files.filter(f => f.name.toLowerCase().endsWith(".cube"));
+    const vids = files.filter(f => /\.(mp4|mov|mxf|m4v|mts|avi|mkv)$/i.test(f.name));
+    if (luts.length) {
+      for (const f of luts) {
+        toast(`Đang nạp LUT ${f.name}…`);
+        await fetch(`/api/luts/upload?filename=${encodeURIComponent(f.name)}`, {method: "POST", body: f});
+      }
+      toast(`✓ Đã thêm ${luts.length} file LUT (.cube)`);
+      if (P) await renderCams();
+    }
+    if (vids.length) {
+      if (!cur) { alert("Hãy tạo hoặc chọn một sự kiện trước khi thả video."); return; }
+      const totalBytes = vids.reduce((s, f) => s + f.size, 0) || 1;
+      let doneBytes = 0;
+      for (let i = 0; i < vids.length; i++) {
+        const f = vids[i];
+        await new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("POST", `/api/p/${encodeURIComponent(cur)}/upload?filename=${encodeURIComponent(f.name)}`);
+          xhr.upload.onprogress = ev => {
+            if (!ev.lengthComputable) return;
+            const pct = Math.round(((doneBytes + ev.loaded) / totalBytes) * 100);
+            $("#jobBar").style.width = pct + "%";
+            toast(`Đang nhận video ${i + 1}/${vids.length}: ${f.name} (${pct}%)`);
+          };
+          xhr.onload = () => xhr.status < 300 ? resolve() : reject(new Error(xhr.responseText || "Upload lỗi"));
+          xhr.onerror = () => reject(new Error("Lỗi kết nối khi tải video"));
+          xhr.send(f);
+        });
+        doneBytes += f.size;
+      }
+      $("#jobBar").style.width = "0%";
+      toast(`Đã nhận ${vids.length} video — đang đọc thông số…`);
+      await api(`/api/p/${cur}/run/import`, {});
+      await load(); poll();
+    }
+    if (!luts.length && !vids.length) {
+      alert("Chỉ hỗ trợ kéo thả file Video (MP4, MOV, MXF, MKV…) hoặc file màu LUT (.cube).");
+    }
+  });
+})();
+
 function renderClips() {
   const st = {new: "mới", proxy: "có proxy", analyzed: "đã phân tích"};
+  const empty = !P.clips.length;
+  $("#dropEmpty").classList.toggle("hide", !empty);
+  $("#hintFootage").innerHTML = empty
+    ? "👉 <b>Bắt đầu:</b> Kéo thả video vào khung bên dưới hoặc bấm nút <b>Import</b> ở góc trên."
+    : "👉 <b>Bước tiếp theo:</b> Tích chọn video cần làm rồi bấm <b>ADD LUT →</b> để kiểm tra màu, hoặc bấm <b>⚡ Delog nhanh</b> để xuất luôn file MP4 chuẩn gốc.";
   $("#clips tbody").innerHTML = P.clips.map(c => {
     const ck = footSel.has(c.id);
     const br = c.bitrate ? ` · ${c.bitrate}M` : "";
@@ -850,31 +974,71 @@ $("#btnDlInst").onclick = () => runUpdate("installer");
 $("#runSelect").onclick = () => runClaude("select");
 $("#runRecap").onclick = () => runClaude("recap");
 
+async function loadStorage() {
+  const r = await api("/api/storage").catch(() => null);
+  if (!r) return;
+  const gb = (r.proxy_mb / 1000).toFixed(2);
+  const rgb = (r.render_mb / 1000).toFixed(2);
+  $("#stProxyInfo").innerHTML = `Proxy đang chiếm: <b>${r.proxy_mb >= 1000 ? gb + " GB" : r.proxy_mb + " MB"}</b> (${r.proxy_count} file, giới hạn tự dọn ${r.cap_gb} GB)<br>` +
+    `File xuất (renders): <b>${r.render_mb >= 1000 ? rgb + " GB" : r.render_mb + " MB"}</b><br><span class="muted">${r.projects_dir}</span>`;
+  $("#btnOpenProjects").dataset.path = r.projects_dir;
+}
+$("#btnClearProxy").onclick = async () => {
+  if (!confirm("Xóa toàn bộ file proxy tạm của mọi sự kiện?\n(Video gốc và dự án KHÔNG bị mất; khi cần app sẽ tự tạo lại proxy.)")) return;
+  const r = await api("/api/storage/clear-proxies", {});
+  toast(`✓ Đã dọn ${r.removed} file proxy (giải phóng ${r.freed_mb} MB)`);
+  await loadStorage();
+  if (cur) await load();
+};
+$("#btnOpenProjects").onclick = () => { const p = $("#btnOpenProjects").dataset.path; if (p) api("/api/open", {path: p}); };
+$("#btnCancelJob").onclick = async () => {
+  if (!cur) return;
+  $("#btnCancelJob").disabled = true;
+  await api(`/api/p/${encodeURIComponent(cur)}/cancel`, {});
+  toast("Đang dừng tác vụ…");
+};
+
 // ---------------- tien do
 let polling = false;
 async function poll() {
   if (polling) return; polling = true;
-  let sawProxyJob = false, finalStatus = null;
+  let sawTask = "", finalStatus = null;
   while (true) {
     const s = await api(`/api/p/${encodeURIComponent(cur)}/status`);
     finalStatus = s;
-    if (s.running && (s.task === "proxy" || s.task === "prep" || s.task === "all")) sawProxyJob = true;
+    if (s.running && s.task) sawTask = s.task;
     proxyLive = s.running ? (s.proxy_clips || {}) : {};
     updateProxyOverlays();
     $("#jobTask").textContent = s.running ? `⏳ ${s.task}` : s.error ? "⚠ lỗi" : "";
     $("#jobBar").style.width = Math.round((s.running ? s.progress : 0) * 100) + "%";
+    $("#btnCancelJob").classList.toggle("hide", !s.running);
+    $("#btnCancelJob").disabled = false;
     $("#jobMsg").textContent = s.error || s.msg;
     $("#log").textContent = s.log.join("\n");
     if (!s.running) break;
     await new Promise(r => setTimeout(r, 800));
   }
   polling = false; proxyLive = {}; await load();
-  if (sawProxyJob && finalStatus && !finalStatus.error) {
-    const nDone = Object.values(finalStatus.proxy_clips || {}).filter(x => x.state === "done").length;
-    const msg = nDone ? `Đã tạo xong proxy cho ${nDone} video — bấm vào clip bên dưới để xem và cắt cảnh ngay!`
-      : "Tất cả video đã có đủ proxy — sẵn sàng xem và cắt cảnh!";
-    showProxyDoneBanner(msg);
-    toast("✓ " + msg);
+  if (finalStatus && !finalStatus.error && !finalStatus.cancelled) {
+    if (sawTask === "proxy" || sawTask === "prep" || sawTask === "all") {
+      const nDone = Object.values(finalStatus.proxy_clips || {}).filter(x => x.state === "done").length;
+      const msg = nDone ? `Đã tạo xong proxy cho ${nDone} video — bấm vào clip bên dưới để xem và cắt cảnh ngay!`
+        : "Tất cả video đã có đủ proxy — sẵn sàng xem và cắt cảnh!";
+      showProxyDoneBanner(msg);
+      toast("✓ " + msg);
+    }
+    if ((sawTask === "export_delog" || sawTask === "export_mp4") && finalStatus.last_outputs?.length) {
+      const outs = finalStatus.last_outputs;
+      const eb = $("#exportDoneBanner");
+      if (eb) {
+        eb.innerHTML = `<span>✓ Xuất xong <b>${outs.length}</b> video!</span>
+          <button class="primary" id="btnOpenLastOut">📁 Mở thư mục chứa file</button>
+          <button class="ghost" onclick="this.parentElement.classList.add('hide')">✕</button>`;
+        eb.classList.remove("hide");
+        $("#btnOpenLastOut").onclick = () => api("/api/open", {path: outs[0]});
+      }
+      toast(`✓ Xuất xong ${outs.length} video!`);
+    }
   }
 }
 $("#logBtn").onclick = () => $("#log").classList.toggle("hide");

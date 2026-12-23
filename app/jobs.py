@@ -7,11 +7,57 @@ from . import analyze, appsettings, capcut, claude_api, claude_bridge, color, co
 
 STATUS = {}      # ten du an -> {task, progress, msg, running, error, log}
 _q = queue.Queue()
+_CANCEL = {}     # ten du an -> threading.Event
+_PROCS = {}      # ten du an -> set(Popen)
+_ACTIVE = [None] # du an dang chay trong worker
+_plock = threading.Lock()
 
 
 def _st(name):
     return STATUS.setdefault(name, {"task": "", "progress": 0, "msg": "", "running": False, "error": "", "log": [],
-                                    "proxy_clips": {}, "last_task": ""})
+                                    "proxy_clips": {}, "last_task": "", "last_outputs": [], "cancelled": False})
+
+
+def _ev(name):
+    return _CANCEL.setdefault(name, threading.Event())
+
+
+def is_cancelled(name=None):
+    n = name or _ACTIVE[0]
+    return bool(n and _ev(n).is_set())
+
+
+def _reg_proc(p):
+    n = _ACTIVE[0]
+    if n:
+        with _plock:
+            _PROCS.setdefault(n, set()).add(p)
+
+
+def _unreg_proc(p):
+    n = _ACTIVE[0]
+    if n:
+        with _plock:
+            _PROCS.get(n, set()).discard(p)
+
+
+proxy.set_hooks(_reg_proc, _unreg_proc, is_cancelled)
+
+
+def cancel(name):
+    s = _st(name)
+    if not s["running"]:
+        return {"ok": True, "msg": "Không có tác vụ nào đang chạy."}
+    _ev(name).set()
+    with _plock:
+        ps = list(_PROCS.get(name, ()))
+    for p in ps:
+        try:
+            p.terminate()
+        except Exception:
+            pass
+    log(name, "Đang dừng tác vụ theo yêu cầu…")
+    return {"ok": True, "msg": "Đang dừng tác vụ…"}
 
 
 def log(name, msg):
@@ -28,7 +74,8 @@ def submit(name, task, **kw):
     s = _st(name)
     if s["running"]:
         raise RuntimeError(f"Dang chay: {s['task']}")
-    s.update(task=task, progress=0, running=True, error="")
+    _ev(name).clear()
+    s.update(task=task, progress=0, running=True, error="", cancelled=False, last_outputs=[])
     _q.put((name, task, kw))
 
 
@@ -44,16 +91,24 @@ def _worker():
     while True:
         name, task, kw = _q.get()
         s = _st(name)
+        _ACTIVE[0] = name
         try:
             TASKS[task](name, **kw)
             s["progress"] = 1.0
             s["last_task"] = task
             log(name, f"Xong: {task}")
+        except proxy.JobCancelled:
+            s["cancelled"] = True
+            s["msg"] = "Đã dừng tác vụ."
+            log(name, f"Đã dừng: {task}")
         except Exception as e:
             s["error"] = str(e)
             log(name, f"LOI {task}: {e}")
             traceback.print_exc()
         finally:
+            _ACTIVE[0] = None
+            with _plock:
+                _PROCS.pop(name, None)
             if task.startswith("export"):
                 _cleanup_tmp(name)
             s["running"] = False
@@ -183,6 +238,8 @@ def do_proxy(name, force=False):
 
     def one(job):
         c, lut, out = job
+        if is_cancelled(name):
+            return
         pc[c["id"]] = {"state": "running", "progress": 0.0}
         def cb(p):
             prog[c["id"]] = p * c["duration"]
@@ -193,11 +250,16 @@ def do_proxy(name, force=False):
             done[c["id"]] = (out, lut)
             pc[c["id"]] = {"state": "done", "progress": 1.0}
             log(name, f"Proxy: {c['name']}")
+        except proxy.JobCancelled:
+            pc.pop(c["id"], None)
+            raise
         except Exception as e:
             pc[c["id"]] = {"state": "error", "progress": 0.0}
             log(name, f"Proxy loi {c['name']}: {e}")
     with ThreadPoolExecutor(2) as ex:
         list(ex.map(one, todo))
+    if is_cancelled(name):
+        raise proxy.JobCancelled("Đã dừng theo yêu cầu.")
 
     def fn(s):
         for c in s["clips"]:
@@ -409,6 +471,8 @@ def do_export_delog(name, mode="each", outdir=""):
         total = sum(i["dur"] for i in items) or 1
         done = 0.0
         for i in items:
+            if is_cancelled(name):
+                raise proxy.JobCancelled("Đã dừng theo yêu cầu.")
             e = dict(ex, size=render.out_size(i, ex.get("resolution")), fit="pad")
             stem = os.path.splitext(os.path.basename(i["path"]))[0]
             out = _unique(os.path.join(outdir, f"{stem}_delog.{fmt}"))
@@ -419,6 +483,7 @@ def do_export_delog(name, mode="each", outdir=""):
             outs.append(out)
             log(name, f"Delog: {out}")
     project.update(name, lambda s: s.setdefault("outputs", []).extend(outs))
+    _st(name)["last_outputs"] = list(outs)
     log(name, f"Da xuat {len(outs)} file delog vao {outdir}")
 
 
@@ -433,6 +498,7 @@ def do_export_mp4(name, which):
     wd = project.pdir(name, "renders", "_tmp"); os.makedirs(wd, exist_ok=True)
     render.render(tl, ex, out, proxies, lambda p: _st(name).__setitem__("progress", p), wd)
     project.update(name, lambda s: s.setdefault("outputs", []).append(out))
+    _st(name)["last_outputs"] = [out]
     log(name, f"Da xuat: {out}")
 
 

@@ -13,6 +13,7 @@ DATA_DIR = os.environ.get("QUICKDELOG_DATA") or (
 )
 PROJECTS = os.path.join(DATA_DIR, "projects")
 ASSETS = os.path.join(ROOT, "assets")
+BUILTIN_LUTS = os.path.join(ASSETS, "builtin_luts")  # LUT Rec.709 cai san kem app
 USER_LUTS = os.path.join(DATA_DIR, "luts")          # bo them LUT .cube cua ban vao day
 
 
@@ -132,7 +133,7 @@ def nvenc_ok():
 
 
 APP_NAME = "Quick Delog"
-APP_VERSION = "0.9.2"
+APP_VERSION = "0.9.3"
 APP_VERSION_LABEL = "Ver Beta"
 APP_AUTHOR = "Media Thái Bình"
 GITHUB_REPO = "binhbatai/quick-delog"
