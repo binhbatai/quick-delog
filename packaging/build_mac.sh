@@ -173,8 +173,8 @@ build_arch() {
 </plist>
 EOF
 
-  # Trinh khoi chay macOS (.app/Contents/MacOS/QuickDelog)
-  cat > "$macos/QuickDelog" <<'LAUNCHER'
+  # Trinh khoi chay macOS: binary Mach-O nho goi launch.sh (giup codesign & Dock hoat dong chuan)
+  cat > "$macos/launch.sh" <<'LAUNCHER'
 #!/usr/bin/env bash
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -210,13 +210,45 @@ done
 
 osascript -e 'display alert "Quick Delog không khởi động được" message "Xem nhật ký tại ~/Movies/Quick Delog/logs/server.log" as critical'
 LAUNCHER
-  chmod +x "$macos/QuickDelog" "$res/python/bin/python3" "$res/python/bin/python3.11" 2>/dev/null || true
+  chmod +x "$macos/launch.sh" "$res/python/bin/python3" "$res/python/bin/python3.11" 2>/dev/null || true
 
-  # Dam bao file trong .app ghi duoc, xoa quarantine + ky ad-hoc (bat buoc tren Apple Silicon)
+  if command -v clang >/dev/null 2>&1; then
+    cat > "$BUILD/launcher.c" <<'CSRC'
+#include <libgen.h>
+#include <limits.h>
+#include <mach-o/dyld.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+int main(void) {
+    char exe[PATH_MAX], dir[PATH_MAX], script[PATH_MAX];
+    uint32_t sz = sizeof(exe);
+    if (_NSGetExecutablePath(exe, &sz) != 0) return 1;
+    strncpy(dir, exe, sizeof(dir) - 1);
+    dir[sizeof(dir) - 1] = 0;
+    snprintf(script, sizeof(script), "%s/launch.sh", dirname(dir));
+    char *args[] = {"/bin/bash", script, NULL};
+    execv("/bin/bash", args);
+    return 1;
+}
+CSRC
+    clang -arch "$arch" -O2 -o "$macos/QuickDelog" "$BUILD/launcher.c"
+    chmod +x "$macos/QuickDelog"
+  else
+    mv "$macos/launch.sh" "$macos/QuickDelog"
+  fi
+
+  # Ky tung binary Mach-O roi ky bundle .app (tranh loi codesign --deep tren macOS 15)
   log "[$arch] Ky ad-hoc (codesign)..."
   chmod -R u+w "$app"
   xattr -cr "$app" || true
-  codesign --force --deep --sign - "$app"
+  find "$res" -type f \( -name "*.dylib" -o -name "*.so" \) -print0 | while IFS= read -r -d '' bin; do
+    codesign --force --sign - "$bin" 2>/dev/null || true
+  done
+  for bin in "$res/ffmpeg/ffmpeg" "$res/ffmpeg/ffprobe" "$res/python/bin/python3.11" "$macos/QuickDelog"; do
+    [[ -f "$bin" ]] && codesign --force --sign - "$bin" || true
+  done
+  codesign --force --sign - "$app" || true
 
   # Chuan bi noi dung DMG (keo-tha vao Applications + huong dan)
   ln -s /Applications "$stage/Applications"
@@ -238,11 +270,23 @@ THƯ MỤC DỮ LIỆU (trên máy Mac):
   ~/Movies/Quick Delog/logs/       nhật ký khi cần kiểm tra lỗi
 EOF
 
-  # Tao file .dmg nen UDZO
+  # Tao file .dmg nen UDZO (thu lai toi da 5 lan tranh loi Resource busy cua Spotlight tren macOS 15)
   local out_dmg="$DIST/$dmg_name"
   rm -f "$out_dmg"
   log "[$arch] Dong goi DMG -> $out_dmg"
-  hdiutil create -volname "Quick Delog ($arch)" -srcfolder "$stage" -ov -format UDZO "$out_dmg"
+  local ok=0
+  for attempt in 1 2 3 4 5; do
+    if hdiutil create -volname "Quick Delog ($arch)" -srcfolder "$stage" -ov -format UDZO "$out_dmg"; then
+      ok=1
+      break
+    fi
+    log "[$arch] hdiutil ban (lan $attempt/5), thu lai sau 5s..."
+    sleep 5
+  done
+  if [[ "$ok" -ne 1 ]]; then
+    echo "::error::hdiutil create failed after 5 attempts for $arch"
+    exit 1
+  fi
   local mb
   mb="$(du -m "$out_dmg" | cut -f1)"
   log "XONG [$arch]: $out_dmg (${mb} MB)"
