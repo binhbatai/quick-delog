@@ -10,7 +10,8 @@ _q = queue.Queue()
 
 
 def _st(name):
-    return STATUS.setdefault(name, {"task": "", "progress": 0, "msg": "", "running": False, "error": "", "log": []})
+    return STATUS.setdefault(name, {"task": "", "progress": 0, "msg": "", "running": False, "error": "", "log": [],
+                                    "proxy_clips": {}, "last_task": ""})
 
 
 def log(name, msg):
@@ -46,6 +47,7 @@ def _worker():
         try:
             TASKS[task](name, **kw)
             s["progress"] = 1.0
+            s["last_task"] = task
             log(name, f"Xong: {task}")
         except Exception as e:
             s["error"] = str(e)
@@ -174,20 +176,25 @@ def do_proxy(name, force=False):
             continue
         todo.append((c, lut, out))
     log(name, f"Tao proxy {len(todo)} clip (NVENC: {'co' if proxy.nvenc() else 'khong'})")
+    pc = _st(name)["proxy_clips"] = {c["id"]: {"state": "queued", "progress": 0.0} for c, _, _ in todo}
     done = {}
     prog = {}
     total = sum(c["duration"] for c, _, _ in todo) or 1
 
     def one(job):
         c, lut, out = job
+        pc[c["id"]] = {"state": "running", "progress": 0.0}
         def cb(p):
             prog[c["id"]] = p * c["duration"]
+            pc[c["id"]] = {"state": "running", "progress": round(p, 3)}
             _st(name)["progress"] = sum(prog.values()) / total
         try:
             proxy.make_proxy(c, out, lut, cb)
             done[c["id"]] = (out, lut)
+            pc[c["id"]] = {"state": "done", "progress": 1.0}
             log(name, f"Proxy: {c['name']}")
         except Exception as e:
+            pc[c["id"]] = {"state": "error", "progress": 0.0}
             log(name, f"Proxy loi {c['name']}: {e}")
     with ThreadPoolExecutor(2) as ex:
         list(ex.map(one, todo))

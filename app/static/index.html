@@ -10,21 +10,21 @@
 <body>
 <header>
   <div class="brand"><img src="/static/logo.svg" alt=""><span>Quick <b>Delog</b></span><small>BY MEDIA THÁI BÌNH</small></div>
-  <select id="projSel"></select>
-  <button id="newProj" class="ghost">+ Sự kiện mới</button>
+  <select id="projSel" data-tip="Chuyển đổi giữa các sự kiện / dự án bạn đã tạo"></select>
+  <button id="newProj" class="ghost" data-tip="Tạo một dự án sự kiện mới để quản lý video riêng biệt">+ Sự kiện mới</button>
   <div class="spacer"></div>
-  <span id="nvenc" class="pill"></span>
+  <span id="nvenc" class="pill" data-tip="Trạng thái tăng tốc phần cứng bằng GPU khi tạo proxy và xuất video"></span>
 </header>
 
 <div class="layout">
   <nav id="steps">
-    <a data-page="footage" class="on"><i>1</i>Footage</a>
-    <a data-page="color"><i>2</i>Màu &amp; LUT</a>
-    <a data-page="select"><i>3</i>Chọn cảnh</a>
-    <a data-page="recap"><i>4</i>Recap AI <sup class="beta">BETA</sup></a>
-    <a data-page="export"><i>5</i>Xuất</a>
+    <a data-page="footage" class="on" data-tip="Bước 1: Nhập video gốc từ máy tính, xem trực tiếp và chọn các clip muốn xử lý"><i>1</i>Footage</a>
+    <a data-page="color" data-tip="Bước 2: Áp LUT khử màu phẳng (Delog), thêm LUT .cube mới và phóng to kiểm tra màu từng clip"><i>2</i>Màu &amp; LUT</a>
+    <a data-page="select" data-tip="Bước 3: Cắt chọn những khoảnh khắc đẹp nhất (thủ công hoặc nhờ AI tự lọc)"><i>3</i>Chọn cảnh</a>
+    <a data-page="recap" data-tip="Bước 4 (Thử nghiệm): Tự ghép các cảnh đã chọn thành bản dựng nháp theo nhịp nhạc"><i>4</i>Recap AI <sup class="beta">BETA</sup></a>
+    <a data-page="export" data-tip="Bước 5: Xuất file video MP4 chuẩn file gốc hoặc ghi thẳng sang Project CapCut"><i>5</i>Xuất</a>
     <div class="navsp"></div>
-    <a data-page="settings" class="navset"><i>⚙</i>Cài đặt</a>
+    <a data-page="settings" class="navset" data-tip="Đổi giao diện, ngôn ngữ, kết nối AI (Claude/Antigravity) và kiểm tra cập nhật"><i>⚙</i>Cài đặt</a>
   </nav>
 
   <main>
@@ -34,17 +34,17 @@
         <h2>Footage</h2>
         <span id="footSelCount" class="pill"></span>
         <div class="spacer"></div>
-        <button id="clearSrc" class="ghost danger" title="Xóa các video đã tích chọn khỏi sự kiện (file gốc không bị xóa)">Xóa Video</button>
-        <button id="importBtn" title="Chọn 1 hoặc nhiều video (giữ Ctrl / Shift để chọn nhiều)">Import</button>
-        <button data-run="proxy">Tạo proxy</button>
-        <button data-run="analyze">Phân tích</button>
-        <button data-run="all">▶ Chạy tất cả</button>
-        <button id="addLutBtn" class="primary" title="Chuyển các video đã tích chọn sang bước Màu & LUT">ADD LUT →</button>
+        <button id="clearSrc" class="ghost danger" data-tip="Gỡ các video đang tích chọn khỏi dự án này (không xóa file gốc trên ổ đĩa)">Xóa Video</button>
+        <button id="importBtn" data-tip="Mở cửa sổ chọn 1 hoặc nhiều video từ máy tính (giữ Ctrl / Shift để chọn nhiều file)">Import</button>
+        <button data-run="proxy" data-tip="Tạo bản video nhẹ (540p) giúp xem và cắt cảnh siêu mượt trên trình duyệt">Tạo proxy</button>
+        <button data-run="analyze" data-tip="Quét tự động độ rung, độ nét, ánh sáng và gom các cảnh quay trùng nhau">Phân tích</button>
+        <button data-run="all" data-tip="Chạy liền 3 bước: đọc thông số video → tạo proxy → phân tích chất lượng">▶ Chạy tất cả</button>
+        <button id="addLutBtn" class="primary" data-tip="Đưa đúng các video đã tích chọn sang bước 2 (Màu & LUT) để áp màu">ADD LUT →</button>
       </div>
       <div id="sources" class="chips"></div>
       <div class="split">
         <div class="tablewrap"><table id="clips"><thead><tr>
-          <th class="chkcol"><input type="checkbox" id="chkAllClips" title="Chọn / bỏ chọn tất cả"></th>
+          <th class="chkcol"><input type="checkbox" id="chkAllClips" data-tip="Tích chọn hoặc bỏ chọn toàn bộ video trong danh sách"></th>
           <th>Giờ quay</th><th>Clip</th><th>Máy</th><th>Định dạng</th><th>Dài</th><th>Gamma</th><th>Trạng thái</th>
         </tr></thead><tbody></tbody></table></div>
         <div class="viewer">
@@ -61,20 +61,21 @@
       <div class="row head">
         <h2>Màu &amp; LUT</h2>
         <div class="spacer"></div>
-        <label class="chk"><input type="checkbox" id="optDelog"> Delog (áp LUT cho footage log)</label>
-        <label class="chk"><input type="checkbox" id="optProxyLut"> Nướng LUT vào proxy</label>
-        <button data-run="proxy" data-force="1">Tạo lại proxy</button>
+        <label class="chk" data-tip="Bật để áp file màu LUT chuyển footage quay Log (xám nhạt) về màu Rec.709 chuẩn"><input type="checkbox" id="optDelog"> Delog (áp LUT cho footage log)</label>
+        <label class="chk" data-tip="Áp sẵn màu LUT vào file proxy để khi cắt cảnh xem được đúng màu sau delog"><input type="checkbox" id="optProxyLut"> Nướng LUT vào proxy</label>
+        <button id="addLutFile" data-tip="Chọn file LUT (.cube) từ máy tính để thêm vào thư viện LUT của Quick Delog">＋ Thêm LUT</button>
+        <button data-run="proxy" data-force="1" data-tip="Tạo lại toàn bộ proxy với LUT mới vừa đổi">Tạo lại proxy</button>
       </div>
       <div class="row usebar">
         <span id="useCount" class="pill"></span>
-        <button id="useAll" class="ghost">Tick tất cả</button>
-        <button id="useNone" class="ghost">Bỏ tick tất cả</button>
+        <button id="useAll" class="ghost" data-tip="Chọn tất cả video để đưa sang bước Chọn cảnh và Xuất">Tick tất cả</button>
+        <button id="useNone" class="ghost" data-tip="Bỏ chọn toàn bộ video">Bỏ tick tất cả</button>
         <div class="spacer"></div>
-        <button id="clearUnused" class="danger" title="Loại các clip bỏ tick khỏi sự kiện (file gốc không bị xóa)">Clear SRC không dùng</button>
-        <button id="toSelect" class="primary">Đưa clip đã tick sang Chọn cảnh →</button>
+        <button id="clearUnused" class="danger" data-tip="Loại các clip đang bỏ tick khỏi dự án (file gốc trên ổ đĩa vẫn giữ nguyên)">Clear SRC không dùng</button>
+        <button id="toSelect" class="primary" data-tip="Tự tạo proxy còn thiếu cho các clip đã chọn rồi chuyển sang bước 3 (Chọn cảnh)">Đưa clip đã tick sang Chọn cảnh →</button>
       </div>
       <p class="muted small">App tự đọc metadata (XML của Sony, tag của Canon/DJI/Apple…) để nhận ra S-Log3, HLG, C-Log, D-Log…
-        rồi đề xuất LUT ★. Nhấp vào ảnh clip để phóng to xem màu rõ hơn (nhấp ra ngoài để quay về). LUT lấy từ thư mục LUT của CapCut và thư mục <code>EventCut\luts</code>.
+        rồi đề xuất LUT ★. Nhấp vào ảnh clip để phóng to xem màu rõ hơn (nhấp ra ngoài để quay về). Bấm <b>＋ Thêm LUT</b> để nạp thêm file <code>.cube</code> từ máy tính (app cũng tự đọc thêm LUT đã cài trong CapCut).
         Trong project CapCut, LUT được gắn vào từng clip nên vẫn tắt hoặc đổi được.</p>
       <div id="cams"></div>
     </section>
@@ -83,7 +84,10 @@
     <section id="page-select" class="page">
       <div class="row head">
         <h2>Chọn cảnh</h2>
-        <div class="seg" id="smode"><a data-m="manual" class="on">✂ Thủ công</a><a data-m="claude">✦ Claude tự cắt</a></div>
+        <div class="seg" id="smode">
+          <a data-m="manual" class="on" data-tip="Tự bấm vào từng video và kéo thanh chọn các đoạn đẹp muốn giữ">✂ Thủ công</a>
+          <a data-m="claude" data-tip="Để app hoặc AI tự lọc đoạn rung, gom cảnh trùng và chọn khoảnh khắc đẹp nhất">✦ Claude tự cắt</a>
+        </div>
         <div class="spacer"></div>
         <span id="selCount" class="pill"></span>
       </div>
@@ -93,8 +97,9 @@
           <span id="mInfo" class="pill"></span>
           <span class="muted small">Bấm vào clip → kéo 2 đầu thanh cắt → <b>＋ Thêm đoạn</b>. Một clip có thể cắt nhiều đoạn.</span>
           <div class="spacer"></div>
-          <button id="mProxy" class="ghost">Tạo proxy còn thiếu</button>
+          <button id="mProxy" class="ghost" data-tip="Tạo bản video nhẹ cho các clip chưa có proxy để tua và cắt mượt hơn">Tạo proxy còn thiếu</button>
         </div>
+        <div id="proxyDoneBanner" class="proxy-banner hide"></div>
         <div id="mclips" class="clipgrid big"></div>
       </div>
 
@@ -159,56 +164,60 @@
     <!-- 5 XUAT -->
     <section id="page-export" class="page">
       <div class="row head"><h2>Xuất</h2><div class="spacer"></div>
-        <div class="seg" id="which"><a data-w="delog" class="on">Delog (nguyên clip)</a><a data-w="selects">Dải cảnh đã chọn</a><a data-w="recap">Recap <sup class="beta">BETA</sup></a></div>
+        <div class="seg" id="which">
+          <a data-w="delog" class="on" data-tip="Xuất nguyên từng video gốc đã áp màu LUT (không cắt bớt thời lượng)">Delog (nguyên clip)</a>
+          <a data-w="selects" data-tip="Xuất nối tiếp các đoạn cảnh bạn đã cắt/chọn ở bước 3">Dải cảnh đã chọn</a>
+          <a data-w="recap" data-tip="Xuất bản dựng nháp Recap kèm nhạc và chữ ở bước 4">Recap <sup class="beta">BETA</sup></a>
+        </div>
       </div>
       <div class="cols">
         <div class="box">
           <h3>Xuất video (giống CapCut)</h3>
           <div class="src-auto-bar">
-            <label class="chk"><input type="checkbox" id="eAutoSrc"> <b>Tự động khớp thông số file gốc (H.264 · MP4)</b></label>
+            <label class="chk" data-tip="Tự đọc đúng độ phân giải, tốc độ khung hình và tốc độ bit từ video gốc; luôn xuất chuẩn H.264 / MP4 tương thích mọi thiết bị"><input type="checkbox" id="eAutoSrc"> <b>Tự động khớp thông số file gốc (H.264 · MP4)</b></label>
             <div id="srcExportInfo" class="small muted"></div>
           </div>
           <div class="form two">
-            <label>Độ phân giải <select id="eRes"><option value="source">Theo file gốc</option><option>480p</option><option>720p</option><option>1080p</option><option>2K</option><option>4K</option></select></label>
-            <label>Tốc độ khung hình <select id="eFps"><option value="source">Theo file gốc</option><option>24</option><option>25</option><option>30</option><option>50</option><option>60</option></select></label>
-            <label>Tốc độ bit <select id="eBr"><option value="source">Theo file gốc</option><option value="low">Thấp</option><option value="recommended">Đề xuất</option><option value="high">Cao hơn</option><option value="custom">Tùy chỉnh…</option></select></label>
-            <label>Mbps <input id="eBrC" type="number" min="1" max="200" placeholder="tự"></label>
-            <label>Mã hóa <select id="eCodec"><option value="h264">H.264</option><option value="hevc">HEVC</option><option value="av1">AV1</option></select></label>
-            <label>Định dạng <select id="eFmt"><option>mp4</option><option>mov</option></select></label>
-            <label id="eAspectL">Khung (dải cảnh) <select id="eAspect"><option>16:9</option><option>9:16</option><option>1:1</option><option>4:5</option></select></label>
-            <label>Nguồn <select id="eSrc"><option value="original">File gốc (chất lượng cao)</option><option value="proxy">Proxy (xuất nháp nhanh)</option></select></label>
+            <label data-tip="Kích thước khung hình video xuất ra (nên để Theo file gốc để giữ nguyên độ nét)">Độ phân giải <select id="eRes"><option value="source">Theo file gốc</option><option>480p</option><option>720p</option><option>1080p</option><option>2K</option><option>4K</option></select></label>
+            <label data-tip="Số khung hình mỗi giây (nên để Theo file gốc để tránh giật hình)">Tốc độ khung hình <select id="eFps"><option value="source">Theo file gốc</option><option>24</option><option>25</option><option>30</option><option>50</option><option>60</option></select></label>
+            <label data-tip="Chất lượng nén dữ liệu (Mbps càng cao hình càng nét nhưng file nặng hơn)">Tốc độ bit <select id="eBr"><option value="source">Theo file gốc</option><option value="low">Thấp</option><option value="recommended">Đề xuất</option><option value="high">Cao hơn</option><option value="custom">Tùy chỉnh…</option></select></label>
+            <label data-tip="Nhập số Mbps thủ công khi chọn Tốc độ bit là Tùy chỉnh">Mbps <input id="eBrC" type="number" min="1" max="200" placeholder="tự"></label>
+            <label data-tip="Chuẩn nén video: H.264 tương thích tốt nhất với CapCut, Premiere và điện thoại">Mã hóa <select id="eCodec"><option value="h264">H.264</option><option value="hevc">HEVC</option><option value="av1">AV1</option></select></label>
+            <label data-tip="Đuôi file xuất ra (MP4 phổ biến và dễ mở nhất)">Định dạng <select id="eFmt"><option>mp4</option><option>mov</option></select></label>
+            <label id="eAspectL" data-tip="Tỷ lệ khung hình khi xuất Dải cảnh đã chọn (16:9 ngang, 9:16 dọc TikTok/Reels)">Khung (dải cảnh) <select id="eAspect"><option>16:9</option><option>9:16</option><option>1:1</option><option>4:5</option></select></label>
+            <label data-tip="Chọn File gốc để xuất chất lượng cao nhất; chọn Proxy nếu chỉ cần xuất nháp siêu nhanh">Nguồn <select id="eSrc"><option value="original">File gốc (chất lượng cao)</option><option value="proxy">Proxy (xuất nháp nhanh)</option></select></label>
           </div>
           <div id="delogOpts" class="delog-opts">
             <div class="row"><b>Delog</b><span id="delogN" class="muted small"></span></div>
-            <label class="chk"><input type="radio" name="dmode" value="each" checked> Xuất từng video — tên giống file gốc + <code>_delog</code></label>
-            <label class="chk"><input type="radio" name="dmode" value="merge"> Gom tất cả clip thành 1 video (theo giờ quay)</label>
-            <label class="col">Thư mục xuất <span class="pick"><input id="dOut" placeholder="mặc định: thư mục renders của sự kiện">
-              <button class="ghost" id="pickOut">…</button></span></label>
+            <label class="chk" data-tip="Mỗi video gốc xuất thành 1 file riêng có đuôi _delog"><input type="radio" name="dmode" value="each" checked> Xuất từng video — tên giống file gốc + <code>_delog</code></label>
+            <label class="chk" data-tip="Nối tất cả video đã chọn thành 1 file duy nhất theo thứ tự giờ quay"><input type="radio" name="dmode" value="merge"> Gom tất cả clip thành 1 video (theo giờ quay)</label>
+            <label class="col" data-tip="Chọn nơi lưu video sau khi xuất xong">Thư mục xuất <span class="pick"><input id="dOut" placeholder="mặc định: thư mục renders của sự kiện">
+              <button class="ghost" id="pickOut" data-tip="Mở cửa sổ chọn thư mục lưu file xuất">…</button></span></label>
           </div>
-          <button id="mp4" class="primary">Xuất video</button>
+          <button id="mp4" class="primary" data-tip="Bắt đầu xuất video theo các thông số đã chọn">Xuất video</button>
           <div id="outputs" class="small"></div>
         </div>
         <div class="box">
           <h3>Project CapCut</h3>
           <div class="seg" id="ccMode" style="margin-bottom:10px;width:fit-content">
-            <a data-m="existing" class="on">Project có sẵn</a>
-            <a data-m="new">＋ Tạo project mới</a>
+            <a data-m="existing" class="on" data-tip="Ghi timeline vào một project CapCut đã tạo sẵn trên máy">Project có sẵn</a>
+            <a data-m="new" data-tip="App tự tạo mới hoàn toàn một project CapCut rồi đưa video + LUT vào luôn">＋ Tạo project mới</a>
           </div>
           <div id="ccExistPane">
             <p class="muted small">Chọn project CapCut có sẵn rồi <b>đóng hẳn CapCut</b> trước khi ghi (có bản sao lưu <code>draft_content.before-eventcut-*.json</code>).</p>
             <label>Project <select id="ccProj"></select></label>
             <label>Timeline <select id="ccTl"></select></label>
             <div class="row" style="margin-top:8px">
-              <button id="ccRefresh" class="ghost">↻ Làm mới</button>
-              <button id="ccWrite" class="primary">Ghi vào CapCut</button>
+              <button id="ccRefresh" class="ghost" data-tip="Quét lại danh sách project CapCut mới nhất trên máy">↻ Làm mới</button>
+              <button id="ccWrite" class="primary" data-tip="Ghi timeline kèm LUT vào project CapCut đang chọn (nhớ đóng CapCut trước)">Ghi vào CapCut</button>
             </div>
           </div>
           <div id="ccNewPane" style="display:none">
             <p class="muted small">App tự tạo project CapCut mới (kèm <code>Timeline 01</code>) và ghi timeline vào ngay. Nhớ <b>đóng hẳn CapCut</b> trước khi tạo/ghi.</p>
             <label>Tên project CapCut mới <input id="ccNewName" placeholder="VD: Gala 5 năm - Delog"></label>
             <div class="row" style="margin-top:8px">
-              <button id="ccCreateOnly" class="ghost">Chỉ tạo project trống</button>
-              <button id="ccCreateWrite" class="primary">＋ Tạo &amp; Ghi vào CapCut</button>
+              <button id="ccCreateOnly" class="ghost" data-tip="Chỉ tạo sẵn một project CapCut trống chưa có clip">Chỉ tạo project trống</button>
+              <button id="ccCreateWrite" class="primary" data-tip="Tạo project CapCut mới và ghi luôn toàn bộ clip + LUT vào Timeline 01">＋ Tạo &amp; Ghi vào CapCut</button>
             </div>
           </div>
           <div id="ccWarn" class="warn small"></div>
@@ -240,8 +249,8 @@
               <div class="small muted">BY <b>MEDIA THÁI BÌNH</b></div>
               <div class="small muted" id="aboutVer"></div></div></div>
           <div class="row" style="margin-top:10px">
-            <button id="btnCheckUpd" class="primary">↻ Kiểm tra cập nhật</button>
-            <button id="quitApp" class="ghost danger">Tắt Quick Delog</button>
+            <button id="btnCheckUpd" class="primary" data-tip="Kiểm tra xem trên GitHub đã có phiên bản Quick Delog mới hơn chưa">↻ Kiểm tra cập nhật</button>
+            <button id="quitApp" class="ghost danger" data-tip="Tắt hoàn toàn tiến trình chạy nền của Quick Delog">Tắt Quick Delog</button>
           </div>
           <div id="updBox" class="upd-box hide">
             <div id="updMsg" class="small"></div>
@@ -350,6 +359,7 @@
     <span class="muted small">Nhấp ra ngoài để đóng</span>
   </div>
 </dialog>
+<div id="tipBox" role="tooltip"></div>
 <script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>
 </body>

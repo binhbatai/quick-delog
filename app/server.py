@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Quick Delog (EventCut) - may chu web cuc bo. Chay: run.bat -> http://127.0.0.1:8787"""
-import hashlib, mimetypes, os, subprocess, threading, time
+import hashlib, mimetypes, os, shutil, subprocess, threading, time
 from fastapi import FastAPI, HTTPException, Body
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -128,6 +128,12 @@ def create(body: dict = Body(...)):
 
 def _pick_macos(body):
     """Mo hop chon file/thu muc Finder tren macOS bang osascript (tranh crash tkinter trong thread)."""
+    if body.get("multi_lut"):
+        sc = ('set fs to choose file with prompt "Chọn file LUT (.cube)" of type {"cube"} with multiple selections allowed\n'
+              'set out to ""\nrepeat with f in fs\nset out to out & (POSIX path of f) & linefeed\nend repeat\nreturn out')
+        r = subprocess.run(["osascript", "-e", sc], capture_output=True, text=True)
+        paths = [p.strip() for p in r.stdout.splitlines() if p.strip()] if r.returncode == 0 else []
+        return {"path": "", "paths": paths}
     if body.get("multi"):
         exts = ", ".join(f'"{e.lstrip(".")}"' for e in sorted(config.VIDEO_EXT))
         sc = (f'set fs to choose file with prompt "Chọn video" of type {{{exts}}} with multiple selections allowed\n'
@@ -161,7 +167,9 @@ def pick_folder(body: dict = Body(default={})):
         import tkinter as tk
         from tkinter import filedialog
         root = tk.Tk(); root.withdraw(); root.attributes("-topmost", True)
-        if body.get("multi"):
+        if body.get("multi_lut"):
+            res["paths"] = list(filedialog.askopenfilenames(filetypes=[("LUT 3D (.cube)", "*.cube"), ("Tat ca", "*.*")]))
+        elif body.get("multi"):
             vids = " ".join("*" + e for e in sorted(config.VIDEO_EXT))
             res["paths"] = list(filedialog.askopenfilenames(filetypes=[("Video", vids), ("Tat ca", "*.*")]))
         elif body.get("file"):
@@ -382,6 +390,22 @@ def run(name: str, task: str, body: dict = Body(default={})):
 @app.get("/api/luts")
 def luts():
     return color.lut_library()
+
+
+@app.post("/api/luts/import")
+def import_luts(body: dict = Body(...)):
+    """Chep cac file LUT .cube nguoi dung chon vao thu muc USER_LUTS."""
+    paths = body.get("paths") or []
+    os.makedirs(config.USER_LUTS, exist_ok=True)
+    added = []
+    for src in paths:
+        if not src or not os.path.isfile(src) or not src.lower().endswith(".cube"):
+            continue
+        dst = os.path.join(config.USER_LUTS, os.path.basename(src))
+        if os.path.abspath(src).lower() != os.path.abspath(dst).lower():
+            shutil.copy2(src, dst)
+        added.append(os.path.basename(src))
+    return {"added": added, "luts": color.lut_library()}
 
 
 @app.post("/api/p/{name}/camera")

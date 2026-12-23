@@ -132,7 +132,7 @@ def nvenc_ok():
 
 
 APP_NAME = "Quick Delog"
-APP_VERSION = "0.9.1"
+APP_VERSION = "0.9.2"
 APP_VERSION_LABEL = "Ver Beta"
 APP_AUTHOR = "Media Thái Bình"
 GITHUB_REPO = "binhbatai/quick-delog"

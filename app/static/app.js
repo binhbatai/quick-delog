@@ -1,7 +1,41 @@
 // EventCut UI
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 let P = null, cur = localStorage.ec_proj || "", filt = "keep", which = "delog", selClip = null, playCand = null;
-let footSel = new Set(), LUTS = [], LZ = null, ccMode = "existing";
+let footSel = new Set(), LUTS = [], LZ = null, ccMode = "existing", proxyLive = {};
+
+// ---------------- tooltip giai thich ngan khi dua chuot vao tinh nang
+(() => {
+  const box = $("#tipBox");
+  let tm = null, curEl = null;
+  const hide = () => { clearTimeout(tm); curEl = null; box.classList.remove("show"); };
+  const place = el => {
+    const r = el.getBoundingClientRect();
+    box.style.left = "0px"; box.style.top = "0px";
+    const bw = box.offsetWidth, bh = box.offsetHeight;
+    let x = r.left + (r.width - bw) / 2;
+    x = Math.max(8, Math.min(window.innerWidth - bw - 8, x));
+    let y = r.bottom + 8;
+    if (y + bh > window.innerHeight - 8) y = Math.max(8, r.top - bh - 8);
+    box.style.left = x + "px"; box.style.top = y + "px";
+  };
+  document.addEventListener("mouseover", e => {
+    const el = e.target.closest?.("[data-tip]");
+    if (!el || el === curEl) return;
+    hide(); curEl = el;
+    const raw = el.getAttribute("data-tip");
+    if (!raw) return;
+    tm = setTimeout(() => {
+      if (curEl !== el) return;
+      box.textContent = window.T ? T(raw) : raw;
+      place(el);
+      box.classList.add("show");
+    }, 220);
+  });
+  document.addEventListener("mouseout", e => {
+    if (curEl && (!e.relatedTarget || !curEl.contains(e.relatedTarget))) hide();
+  });
+  ["mousedown", "scroll", "keydown"].forEach(ev => window.addEventListener(ev, hide, true));
+})();
 
 function bindBackdropClose(dlg, canClose = () => true) {
   dlg.addEventListener("mousedown", e => {
@@ -314,6 +348,17 @@ $("#clearUnused").onclick = async () => {
 };
 $("#optDelog").onchange = e => api(`/api/p/${cur}/settings`, {settings: {delog: e.target.checked}});
 $("#optProxyLut").onchange = e => api(`/api/p/${cur}/settings`, {settings: {proxy_with_lut: e.target.checked}});
+$("#addLutFile").onclick = async () => {
+  const r = await api("/api/pick-folder", {multi_lut: true});
+  if (!r.paths?.length) return;
+  const res = await api("/api/luts/import", {paths: r.paths});
+  if (res.added?.length) {
+    toast(`✓ Đã thêm ${res.added.length} file LUT: ${res.added.join(", ")}`);
+    await renderCams();
+  } else {
+    alert("Vui lòng chọn file LUT định dạng .cube");
+  }
+};
 
 // ---------------- 3 chon canh
 const smode = () => (P?.settings?.select_mode) || "manual";
@@ -326,13 +371,45 @@ $$("#smode a").forEach(a => a.onclick = async () => {
 $$("#filt a").forEach(a => a.onclick = () => { filt = a.dataset.f; $$("#filt a").forEach(x => x.classList.toggle("on", x === a)); renderCands(); });
 $("#mProxy").onclick = async () => { await api(`/api/p/${cur}/run/proxy`, {}); poll(); };
 $("#cPrep").onclick = async () => { await api(`/api/p/${cur}/run/prep`, {}); poll(); };
+function proxyBadgeHTML(c) {
+  const live = proxyLive[c.id];
+  if (live && live.state === "running") {
+    const pct = Math.round((live.progress || 0) * 100);
+    return `<span class="pstate ing"><span>⏳ Đang tạo proxy ${pct}%</span><span class="pbar"><i style="width:${pct}%"></i></span></span>`;
+  }
+  if (live && live.state === "queued") {
+    return `<span class="pstate wait"><span>⏳ Đang chờ tạo proxy…</span></span>`;
+  }
+  if (live && live.state === "error") {
+    return `<span class="pstate err">⚠ Lỗi tạo proxy</span>`;
+  }
+  if (hasProxy(c) || (live && live.state === "done")) {
+    return `<span class="pstate ok">✓ Đã tạo proxy</span>`;
+  }
+  return `<span class="pstate no">Chưa có proxy</span>`;
+}
+function updateProxyOverlays() {
+  if (!P) return;
+  $$("#mclips .ct").forEach(el => {
+    const c = P.clips.find(x => x.id === el.dataset.id);
+    if (!c) return;
+    const old = el.querySelector(".pstate");
+    if (old) old.outerHTML = proxyBadgeHTML(c);
+  });
+}
+function showProxyDoneBanner(msg) {
+  const b = $("#proxyDoneBanner");
+  if (!b) return;
+  b.innerHTML = `<span>✓ ${msg}</span><button class="ghost" onclick="this.parentElement.classList.add('hide')">✕</button>`;
+  b.classList.remove("hide");
+}
 function renderSelectTop() {
   const m = smode(), uc = usedClips();
   $$("#smode a").forEach(x => x.classList.toggle("on", x.dataset.m === m));
   $("#manualPane").style.display = m === "manual" ? "" : "none";
   $("#claudePane").style.display = m === "claude" ? "" : "none";
   const np = uc.filter(c => !hasProxy(c)).length;
-  $("#mInfo").textContent = `${uc.length} clip đã tick` + (np ? ` · ${np} chưa có proxy` : "");
+  $("#mInfo").textContent = `${uc.length} clip đã tick` + (np ? ` · ${np} chưa có proxy` : " · đã có đủ proxy");
   $("#mProxy").style.display = np ? "" : "none";
   const na = uc.filter(c => c.status === "analyzed").length;
   $("#cInfo").textContent = `${uc.length} clip đã tick · ${na} đã phân tích`;
@@ -343,7 +420,7 @@ function renderSelectTop() {
   const tv = P.thumb_v || 0;
   $("#mclips").innerHTML = uc.map(c => `<div class="ct" data-id="${c.id}" title="${c.path}">
       <img loading="lazy" src="${F("thumbs/" + c.id + ".jpg")}?v=${tv}" onerror="this.outerHTML='<span class=noimg>${c.name}</span>'">
-      ${cuts[c.id] ? `<span class="ncut">${cuts[c.id]} đoạn</span>` : ""}${hasProxy(c) ? "" : '<span class="noproxy">chưa có proxy</span>'}
+      ${cuts[c.id] ? `<span class="ncut">${cuts[c.id]} đoạn</span>` : ""}${proxyBadgeHTML(c)}
       <div>${hms(c.t || c.start)} · ${c.name} · ${fmtDur(c.duration)}</div></div>`).join("")
     || `<p class="muted">Chưa có clip nào được tick — sang mục <b>Màu &amp; LUT</b> tick clip rồi bấm “Đưa clip đã tick sang Chọn cảnh”.</p>`;
   $$("#mclips .ct").forEach(el => el.onclick = () => openClip(P.clips.find(c => c.id === el.dataset.id)));
@@ -777,16 +854,28 @@ $("#runRecap").onclick = () => runClaude("recap");
 let polling = false;
 async function poll() {
   if (polling) return; polling = true;
+  let sawProxyJob = false, finalStatus = null;
   while (true) {
     const s = await api(`/api/p/${encodeURIComponent(cur)}/status`);
+    finalStatus = s;
+    if (s.running && (s.task === "proxy" || s.task === "prep" || s.task === "all")) sawProxyJob = true;
+    proxyLive = s.running ? (s.proxy_clips || {}) : {};
+    updateProxyOverlays();
     $("#jobTask").textContent = s.running ? `⏳ ${s.task}` : s.error ? "⚠ lỗi" : "";
     $("#jobBar").style.width = Math.round((s.running ? s.progress : 0) * 100) + "%";
     $("#jobMsg").textContent = s.error || s.msg;
     $("#log").textContent = s.log.join("\n");
     if (!s.running) break;
-    await new Promise(r => setTimeout(r, 1000));
+    await new Promise(r => setTimeout(r, 800));
   }
-  polling = false; await load();
+  polling = false; proxyLive = {}; await load();
+  if (sawProxyJob && finalStatus && !finalStatus.error) {
+    const nDone = Object.values(finalStatus.proxy_clips || {}).filter(x => x.state === "done").length;
+    const msg = nDone ? `Đã tạo xong proxy cho ${nDone} video — bấm vào clip bên dưới để xem và cắt cảnh ngay!`
+      : "Tất cả video đã có đủ proxy — sẵn sàng xem và cắt cảnh!";
+    showProxyDoneBanner(msg);
+    toast("✓ " + msg);
+  }
 }
 $("#logBtn").onclick = () => $("#log").classList.toggle("hide");
 function toast(m) { $("#jobMsg").textContent = m; }
