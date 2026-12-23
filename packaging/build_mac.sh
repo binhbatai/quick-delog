@@ -19,7 +19,7 @@ CACHE="$SCRIPT_DIR/build/mac_cache"
 DIST="$SCRIPT_DIR/dist"
 APP_NAME="Quick Delog"
 VERSION="VerBeta"
-DEPS=(fastapi "uvicorn[standard]" opencv-python-headless numpy pillow anthropic)
+DEPS=(fastapi "uvicorn[standard]" "opencv-python-headless<5" numpy pillow anthropic)
 
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 
@@ -144,7 +144,7 @@ build_arch() {
   local site_dir="$res/python/lib/python3.11/site-packages"
   mkdir -p "$site_dir"
   log "[$arch] Cai thu vien Python (${uv_plat})..."
-  uv pip install --python "$HOST_PY" --target "$site_dir" --python-version 3.11 --python-platform "$uv_plat" --no-progress "${DEPS[@]}"
+  uv pip install --python "$HOST_PY" --target "$site_dir" --python-version 3.11 --python-platform "$uv_plat" --only-binary :all: --no-progress "${DEPS[@]}"
 
   # Chep ffmpeg + ffprobe dung kien truc
   fetch_ffmpeg "$arch"
