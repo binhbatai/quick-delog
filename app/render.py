@@ -98,17 +98,33 @@ def render(tl, ex, out_path, proxies=None, on_progress=None, workdir=None):
         d = it["dur"]
         if it["kind"] == "video":
             src, lut = it["path"], it.get("lut")
+            rot = color.norm_rot(it.get("rot"))
+            afill = color.norm_audio_fill(it.get("audio_fill"))
             if use_proxy and it["path"] in proxies:
-                src, baked = proxies[it["path"]]
-                if baked:
-                    lut = None
+                pr = proxies[it["path"]]
+                p_path = pr[0]
+                p_lut = pr[1] if len(pr) > 1 else False
+                p_rot = color.norm_rot(pr[2]) if len(pr) > 2 else 0
+                p_afill = color.norm_audio_fill(pr[3]) if len(pr) > 3 else ""
+                if os.path.exists(p_path) and p_rot in (0, rot) and p_afill in ("", afill):
+                    src = p_path
+                    if p_lut:
+                        lut = None
+                    if p_rot == rot:
+                        rot = 0
+                    if p_afill == afill:
+                        afill = ""
             inputs += ["-ss", f"{it['src_in']:.3f}", "-t", f"{d + 0.1:.3f}", "-i", src]
-            # thu nho truoc roi moi ap LUT (nhanh hon nhieu tren footage 4K)
+            # xoay truoc scale/crop de dung ti le khung hinh, sau do thu nho roi moi ap LUT
+            chain = []
+            rf = color.ff_rot_filter(rot)
+            if rf:
+                chain.append(rf)
             if fit == "pad":
-                chain = [f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags=bicubic",
-                         f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black"]
+                chain += [f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags=bicubic",
+                          f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black"]
             else:
-                chain = [f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=bicubic", f"crop={W}:{H}"]
+                chain += [f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=bicubic", f"crop={W}:{H}"]
             if lut:
                 chain.append(color.ff_lut_filter(lut))
         else:
@@ -120,8 +136,12 @@ def render(tl, ex, out_path, proxies=None, on_progress=None, workdir=None):
                   f"trim=duration={d:.3f}", "setpts=PTS-STARTPTS"]
         fl.append(f"[{k}:v]" + ",".join(chain) + f"[v{k}]")
         if it["kind"] == "video" and it.get("has_audio") and it.get("volume", 0) > 0:
-            fl.append(f"[{k}:a]aresample=48000,aformat=channel_layouts=stereo,volume={it['volume']},apad,"
-                      f"atrim=duration={d:.3f},asetpts=PTS-STARTPTS[a{k}]")
+            achain = ["aresample=48000", "aformat=channel_layouts=stereo"]
+            pan = color.ff_audio_fill_pan(afill)
+            if pan:
+                achain.append(pan)
+            achain += [f"volume={it['volume']}", "apad", f"atrim=duration={d:.3f}", "asetpts=PTS-STARTPTS"]
+            fl.append(f"[{k}:a]" + ",".join(achain) + f"[a{k}]")
         else:
             fl.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={d:.3f}[a{k}]")
         k += 1

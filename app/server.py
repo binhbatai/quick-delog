@@ -344,6 +344,8 @@ def clear_proxies():
                         for c in s.get("clips", []):
                             c["proxy"] = None
                             c.pop("proxy_lut", None)
+                            c.pop("proxy_rot", None)
+                            c.pop("proxy_afill", None)
                             if c.get("status") == "proxy":
                                 c["status"] = "new"
                     project.update(proj, _clr)
@@ -400,10 +402,55 @@ def clip_use(name: str, body: dict = Body(...)):
                     c["clip_lut"] = body["lut"] or None
                 if body.get("reset_lut"):  # quay ve LUT chung cua may
                     c.pop("clip_lut", None)
+                if "rot" in body:
+                    c["user_rot"] = color.norm_rot(body["rot"])
+                if "rot_delta" in body:
+                    c["user_rot"] = color.norm_rot(color.norm_rot(c.get("user_rot")) + int(body["rot_delta"] or 0))
+                if "audio_fill" in body:
+                    c["audio_fill"] = color.norm_audio_fill(body["audio_fill"])
     project.update(name, fn)
-    if "lut" in body or body.get("reset_lut"):
+    if "lut" in body or body.get("reset_lut") or "rot" in body or "rot_delta" in body:
         jobs.make_thumbs(name, force=True, ids=ids)
     return {"ok": True}
+
+
+@app.post("/api/p/{name}/clips/rotate-lossless")
+def rotate_lossless(name: str, body: dict = Body(...)):
+    """Xuat nhanh ban xoay giu 100% chat luong goc (FFmpeg -c copy + display_rotation, khong nen lai)."""
+    st = _p(name)
+    ids = set(body.get("ids") or ([body["id"]] if body.get("id") else []))
+    outdir = (body.get("outdir") or "").strip() or project.pdir(name, "renders")
+    os.makedirs(outdir, exist_ok=True)
+    clips = [c for c in st["clips"] if c["id"] in ids and color.norm_rot(c.get("user_rot"))]
+    if not clips:
+        raise HTTPException(400, "Chưa có clip nào đang đặt góc xoay (90° / 180° / 270°).")
+    outs = []
+    for cl in clips:
+        rot = color.norm_rot(cl.get("user_rot"))
+        # display_rotation dung nguoc chieu kim dong ho; gop them rotation goc cua file neu co
+        orig_ccw = int(cl.get("rotation") or 0)
+        disp_rot = (orig_ccw - rot) % 360
+        if disp_rot > 180:
+            disp_rot -= 360
+        stem, ext = os.path.splitext(os.path.basename(cl["path"]))
+        if ext.lower() not in (".mp4", ".mov", ".m4v", ".mkv"):
+            ext = ".mp4"
+        out = jobs._unique(os.path.join(outdir, f"{stem}_rot{rot}{ext}"))
+        cmd = [config.FFMPEG, "-hide_banner", "-v", "error", "-y",
+               "-display_rotation:v:0", str(disp_rot), "-i", cl["path"],
+               "-map", "0", "-c", "copy", "-movflags", "+faststart", out]
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", **config.NO_WIN)
+        if r.returncode != 0 or not os.path.exists(out):
+            # fallback: chi map video + audio chinh (mot so file Sony co data stream khong copy vao mp4)
+            cmd2 = [config.FFMPEG, "-hide_banner", "-v", "error", "-y",
+                    "-display_rotation:v:0", str(disp_rot), "-i", cl["path"],
+                    "-map", "0:v:0", "-map", "0:a?", "-c", "copy", "-movflags", "+faststart", out]
+            r2 = subprocess.run(cmd2, capture_output=True, text=True, encoding="utf-8", errors="replace", **config.NO_WIN)
+            if r2.returncode != 0 or not os.path.exists(out):
+                raise HTTPException(500, f"Không xuất lossless được cho {cl['name']}: {(r2.stderr or r.stderr)[-300:]}")
+        outs.append(out)
+    project.update(name, lambda s: s.setdefault("outputs", []).extend(outs))
+    return {"ok": True, "outputs": outs}
 
 
 @app.post("/api/p/{name}/clips/delete")
@@ -453,7 +500,8 @@ def clip_stream(name: str, clip_id: str):
     cl = next((c for c in st["clips"] if c["id"] == clip_id), None)
     if not cl or not os.path.exists(cl["path"]):
         raise HTTPException(404, "Khong thay file goc")
-    if cl.get("proxy") and os.path.exists(cl["proxy"]) and not cl.get("proxy_lut"):
+    if (cl.get("proxy") and os.path.exists(cl["proxy"]) and not cl.get("proxy_lut")
+            and not color.norm_rot(cl.get("proxy_rot")) and not color.norm_audio_fill(cl.get("proxy_afill"))):
         return FileResponse(cl["proxy"], media_type="video/mp4")
     acc = render.proxymod.hw()
     if acc == "nvenc":
@@ -490,14 +538,15 @@ def clip_look(name: str, clip_id: str, split: int = 0, t: float = -1.0):
     if not cl or not os.path.exists(cl["path"]):
         raise HTTPException(404, "Khong thay clip")
     lut = recap.camera_lut(st, cl)
+    rot = color.norm_rot(cl.get("user_rot"))
     tt = t if t >= 0 else max(0.0, min(cl["duration"] * 0.4, cl["duration"] - 0.5))
     tt = round(max(0.0, min(tt, max(0.0, cl["duration"] - 0.05))), 2)
-    h = hashlib.md5(f"{clip_id}|{lut or ''}|{split}|{tt}".encode("utf-8")).hexdigest()[:12]
+    h = hashlib.md5(f"{clip_id}|{lut or ''}|{split}|{tt}|{rot}".encode("utf-8")).hexdigest()[:12]
     ldir = project.pdir(name, "looks")
     os.makedirs(ldir, exist_ok=True)
     out = os.path.join(ldir, f"zoom_{h}.jpg")
     if not os.path.exists(out):
-        color.look_preview(cl["path"], lut, out, t=tt, dur=cl["duration"], split=bool(split), w=960 if split else 1280)
+        color.look_preview(cl["path"], lut, out, t=tt, dur=cl["duration"], split=bool(split), w=960 if split else 1280, rot=rot)
     if not os.path.exists(out):
         raise HTTPException(500, "Khong tao duoc anh xem truoc")
     return FileResponse(out, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
@@ -610,15 +659,18 @@ def cand(name: str, body: dict = Body(...)):
 def _cut_frames(st, cl, a, b, cid):
     """3 khung (dau/giua/cuoi) cho doan cat thu cong, lay tu proxy."""
     fdir = project.pdir(st["name"], "frames"); os.makedirs(fdir, exist_ok=True)
-    src = cl.get("proxy") if cl.get("proxy") and os.path.exists(cl["proxy"]) else cl["path"]
+    rot = color.norm_rot(cl.get("user_rot"))
+    use_p = bool(cl.get("proxy") and os.path.exists(cl["proxy"]) and color.norm_rot(cl.get("proxy_rot")) == rot)
+    src = cl["proxy"] if use_p else cl["path"]
     lut = recap.camera_lut(st, cl)
-    if src == cl.get("proxy") and cl.get("proxy_lut") == lut:
+    if use_p and cl.get("proxy_lut") == lut:
         lut = None  # proxy da nuong LUT
+    rf = "" if use_p else color.ff_rot_filter(rot)
     out = []
     for j, t in enumerate((a + 0.15, (a + b) / 2, max(a, b - 0.25))):
         fn = f"{cid}_{j}_{int(time.time())}.jpg"
-        vf = "scale=320:-2" + ("," + color.ff_lut_filter(lut) if lut else "")
-        subprocess.run([config.FFMPEG, "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", src, "-frames:v", "1", "-vf", vf,
+        parts = ([rf] if rf else []) + ["scale=320:320:force_original_aspect_ratio=decrease:force_divisible_by=2"] + ([color.ff_lut_filter(lut)] if lut else [])
+        subprocess.run([config.FFMPEG, "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", src, "-frames:v", "1", "-vf", ",".join(parts),
                         "-q:v", "4", os.path.join(fdir, fn)], capture_output=True, **config.NO_WIN)
         out.append(fn)
     return out

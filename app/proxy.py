@@ -86,8 +86,12 @@ def enforce_cap(keep_project=None, cap_gb=None):
 
 
 def make_proxy(clip, out_path, lut=None, on_progress=None):
-    # thu nho TRUOC roi moi ap LUT: nhanh ~2.5 lan so voi LUT tren khung 4K; proxy toi da 30p
-    vf = [f"scale=-2:{config.PROXY_H}:flags=bicubic"]
+    # thu nho TRUOC roi moi xoay & ap LUT: nhanh ~2.5 lan so voi xu ly tren khung 4K; proxy toi da 30p
+    long_side = int(round(config.PROXY_H * 16 / 9 / 2) * 2)  # 960px canh dai -> 960x540 hoac 540x960
+    vf = [f"scale={long_side}:{long_side}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=bicubic"]
+    rf = color.ff_rot_filter(clip.get("user_rot"))
+    if rf:
+        vf.append(rf)
     if lut:
         vf.append(color.ff_lut_filter(lut))
     if (clip.get("fps") or 30) > 31:
@@ -100,9 +104,13 @@ def make_proxy(clip, out_path, lut=None, on_progress=None):
         venc = ["-c:v", "h264_videotoolbox", "-q:v", "65", "-allow_sw", "1"]
     else:
         venc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "24"]
+    af_args = []
+    af = color.ff_audio_fill_filter(clip.get("audio_fill"))
+    if af and clip.get("has_audio", True):
+        af_args = ["-af", af]
     part = out_path + ".part.mp4"
     args = ["-i", clip["path"], "-map", "0:v:0", "-map", "0:a:0?", "-vf", ",".join(vf),
-            *venc, "-g", "15", "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart",
+            *venc, "-g", "15", *af_args, "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart",
             part]
     try:
         run_ffmpeg(args, clip["duration"], on_progress)

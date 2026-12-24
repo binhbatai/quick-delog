@@ -65,6 +65,10 @@ const api = async (url, body, method) => {
 };
 const hms = t => new Date(t * 1000).toLocaleTimeString("vi-VN", {hour12: false});
 const fmtDur = s => s >= 60 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : s.toFixed(1) + "s";
+const fmtClock = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const effDims = c => ([90, 270].includes(c.user_rot || 0) ? [c.height, c.width] : [c.width, c.height]);
+const rotLabel = r => r === 90 ? "↻ 90°" : r === 180 ? "↻ 180°" : r === 270 ? "↺ 90°" : "";
+const afillLabel = a => a === "l2r" ? "L→R" : a === "r2l" ? "R→L" : "";
 const F = f => `/files/${encodeURIComponent(cur)}/${f}`;
 const isKept = c => c.final === true || (c.final == null && c.status === "pick");
 
@@ -144,7 +148,7 @@ $("#clearSrc").onclick = async () => {
   if (!confirm(`Xóa ${ids.length} video đã chọn khỏi sự kiện này?\n(File gốc trên ổ đĩa KHÔNG bị xóa.)`)) return;
   const r = await api(`/api/p/${cur}/clips/delete`, {ids});
   ids.forEach(id => footSel.delete(id));
-  if (ids.includes(selClip)) { selClip = null; $("#player").removeAttribute("src"); $("#player").load(); $("#clipInfo").textContent = "Chọn một clip để xem file gốc."; }
+  if (ids.includes(selClip)) { selClip = null; applyPlayerRot(0); setPlayerAudioFill(""); $("#player").removeAttribute("src"); $("#player").load(); $("#clipInfo").textContent = "Chọn một clip để xem file gốc."; }
   toast(`Đã xóa ${r.removed} video khỏi sự kiện`);
   load();
 };
@@ -173,7 +177,155 @@ function syncFootSelUI() {
   $("#footSelCount").textContent = tot ? `Đã chọn ${n}/${tot} video` : "0 video";
   $("#clearSrc").textContent = n ? `Xóa Video (${n})` : "Xóa Video";
   $("#addLutBtn").textContent = n ? `ADD LUT (${n}) →` : "ADD LUT →";
+  syncFootToolsUI();
 }
+function targetClipIds() {
+  if (!P) return [];
+  const picked = [...footSel].filter(id => P.clips.some(c => c.id === id));
+  if (picked.length) return picked;
+  return selClip && P.clips.some(c => c.id === selClip) ? [selClip] : [];
+}
+function syncFootToolsUI() {
+  const bar = $("#footTools");
+  if (!bar || !P) return;
+  bar.classList.toggle("hide", !P.clips.length);
+  if (!P.clips.length) return;
+  const picked = [...footSel].filter(id => P.clips.some(c => c.id === id));
+  const ids = targetClipIds();
+  const clips = ids.map(id => P.clips.find(c => c.id === id)).filter(Boolean);
+  const curC = P.clips.find(c => c.id === selClip) || clips[0];
+  if (picked.length) $("#footToolsTarget").textContent = `(áp dụng cho ${picked.length} video đang tích)`;
+  else if (curC) $("#footToolsTarget").textContent = `(áp dụng cho clip đang xem: ${curC.name})`;
+  else $("#footToolsTarget").textContent = "";
+  const rots = new Set(clips.map(c => c.user_rot || 0));
+  const afs = new Set(clips.map(c => c.audio_fill || ""));
+  const rVal = rots.size === 1 ? [...rots][0] : -1;
+  const aVal = afs.size === 1 ? [...afs][0] : "__mixed__";
+  $("#rot0")?.classList.toggle("on", rVal === 0);
+  $("#rot180")?.classList.toggle("on", rVal === 180);
+  const hasRot = clips.some(c => (c.user_rot || 0) !== 0);
+  if ($("#rotLossless")) $("#rotLossless").disabled = !hasRot;
+  $$("#afillSeg a").forEach(a => a.classList.toggle("on", a.dataset.af === aVal));
+}
+
+// ---------------- Web Audio API: nghe truc tiep hieu ung Fill Audio tren player Footage
+let _AUD = null, _AUD_MODE = "";
+function ensureAudioGraph() {
+  const pl = $("#player");
+  if (!pl) return null;
+  if (!_AUD) {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      const ctx = new Ctx();
+      const src = ctx.createMediaElementSource(pl);
+      const split = ctx.createChannelSplitter(2);
+      const merge = ctx.createChannelMerger(2);
+      const gLL = ctx.createGain(), gLR = ctx.createGain(), gRL = ctx.createGain(), gRR = ctx.createGain();
+      src.connect(split);
+      split.connect(gLL, 0); gLL.connect(merge, 0, 0);
+      split.connect(gLR, 0); gLR.connect(merge, 0, 1);
+      split.connect(gRL, 1); gRL.connect(merge, 0, 0);
+      split.connect(gRR, 1); gRR.connect(merge, 0, 1);
+      merge.connect(ctx.destination);
+      _AUD = {ctx, gLL, gLR, gRL, gRR};
+    } catch { return null; }
+  }
+  if (_AUD.ctx.state === "suspended") _AUD.ctx.resume().catch(() => {});
+  return _AUD;
+}
+function setPlayerAudioFill(mode) {
+  _AUD_MODE = mode || "";
+  if (!_AUD && !_AUD_MODE) return;
+  const a = ensureAudioGraph();
+  if (!a) return;
+  if (_AUD_MODE === "l2r") {
+    a.gLL.gain.value = 1; a.gLR.gain.value = 1; a.gRL.gain.value = 0; a.gRR.gain.value = 0;
+  } else if (_AUD_MODE === "r2l") {
+    a.gLL.gain.value = 0; a.gLR.gain.value = 0; a.gRL.gain.value = 1; a.gRR.gain.value = 1;
+  } else {
+    a.gLL.gain.value = 1; a.gLR.gain.value = 0; a.gRL.gain.value = 0; a.gRR.gain.value = 1;
+  }
+}
+function applyPlayerRot(rot) {
+  const pl = $("#player"), st = $("#playerStage"), bar = $("#rotCtrlBar");
+  if (!pl || !st) return;
+  rot = rot || 0;
+  if (rot === 90 || rot === 270) {
+    const r = st.getBoundingClientRect();
+    const sw = r.width || 440, sh = r.height || 248;
+    pl.style.width = sh + "px";
+    pl.style.height = sw + "px";
+    pl.style.transform = `translate(-50%,-50%) rotate(${rot}deg)`;
+    pl.controls = false;
+    bar?.classList.remove("hide");
+  } else if (rot === 180) {
+    pl.style.width = "100%";
+    pl.style.height = "100%";
+    pl.style.transform = "translate(-50%,-50%) rotate(180deg)";
+    pl.controls = false;
+    bar?.classList.remove("hide");
+  } else {
+    pl.style.width = "";
+    pl.style.height = "";
+    pl.style.transform = "";
+    pl.controls = true;
+    bar?.classList.add("hide");
+  }
+}
+(() => {
+  const pl = $("#player"), sk = $("#plSeek"), tm = $("#plTime"), tg = $("#plToggle"), mt = $("#plMute");
+  if (!pl) return;
+  pl.addEventListener("play", () => { if (_AUD_MODE || _AUD) { ensureAudioGraph(); setPlayerAudioFill(_AUD_MODE); } });
+  const syncBar = () => {
+    const d = isFinite(pl.duration) ? pl.duration : 0, t = pl.currentTime || 0;
+    if (sk) { sk.max = Math.max(0.1, d).toFixed(2); sk.value = t.toFixed(2); }
+    if (tm) tm.textContent = `${fmtClock(t)} / ${fmtClock(d)}`;
+    if (tg) tg.textContent = pl.paused ? "▶" : "⏸";
+    if (mt) mt.textContent = pl.muted ? "🔇" : "🔊";
+  };
+  ["timeupdate", "loadedmetadata", "play", "pause", "volumechange"].forEach(ev => pl.addEventListener(ev, syncBar));
+  if (tg) tg.onclick = () => pl.paused ? pl.play() : pl.pause();
+  if (mt) mt.onclick = () => { pl.muted = !pl.muted; syncBar(); };
+  if (sk) sk.oninput = () => { pl.currentTime = +sk.value; syncBar(); };
+  window.addEventListener("resize", () => {
+    const c = P?.clips?.find(x => x.id === selClip);
+    if (c && (c.user_rot === 90 || c.user_rot === 270)) applyPlayerRot(c.user_rot);
+  });
+})();
+
+async function applyClipTransform(payload, msg) {
+  const ids = targetClipIds();
+  if (!ids.length) { alert("Hãy chọn ít nhất 1 video."); return; }
+  await api(`/api/p/${cur}/clip`, {ids, ...payload});
+  toast(msg);
+  await load();
+  if (selClip) showClip(selClip);
+}
+$("#rotCCW").onclick = () => applyClipTransform({rot_delta: -90}, "Đã xoay trái 90° (giữ nguyên file gốc)");
+$("#rotCW").onclick = () => applyClipTransform({rot_delta: 90}, "Đã xoay phải 90° (giữ nguyên file gốc)");
+$("#rot180").onclick = () => applyClipTransform({rot_delta: 180}, "Đã xoay 180° (giữ nguyên file gốc)");
+$("#rot0").onclick = () => applyClipTransform({rot: 0}, "Đã đưa góc xoay về 0°");
+$$("#afillSeg a").forEach(a => a.onclick = async () => {
+  const mode = a.dataset.af;
+  const lbl = mode === "l2r" ? "Fill Trái → Phải (L→R)" : mode === "r2l" ? "Fill Phải → Trái (R→L)" : "Âm thanh Stereo gốc";
+  setPlayerAudioFill(mode);
+  await applyClipTransform({audio_fill: mode}, `Đã đặt âm thanh: ${lbl}`);
+});
+$("#rotLossless").onclick = async () => {
+  const ids = targetClipIds().filter(id => (P.clips.find(c => c.id === id)?.user_rot || 0) !== 0);
+  if (!ids.length) { alert("Chưa có video nào đang đặt góc xoay (90° / 180° / 270°)."); return; }
+  const btn = $("#rotLossless");
+  btn.disabled = true; toast(`Đang xuất ${ids.length} bản xoay gốc Lossless (-c copy)…`);
+  try {
+    const r = await api(`/api/p/${cur}/clips/rotate-lossless`, {ids, outdir: localStorage.ec_out || ""});
+    toast(`✓ Đã lưu ${r.outputs.length} video xoay Lossless (100% chất lượng gốc)!`);
+    await load();
+    if (r.outputs?.length && confirm(`Đã xuất xong ${r.outputs.length} video xoay giữ 100% chất lượng gốc:\n${r.outputs[0]}\n\nMở thư mục chứa file ngay?`)) {
+      api("/api/open", {path: r.outputs[0]});
+    }
+  } finally { btn.disabled = false; syncFootToolsUI(); }
+};
 $("#chkAllClips").onchange = e => {
   if (!P) return;
   if (e.target.checked) P.clips.forEach(c => footSel.add(c.id));
@@ -196,9 +348,12 @@ $("#quickDelogBtn").onclick = () => {
   const picked = [...footSel].filter(id => P.clips.some(c => c.id === id));
   const clips = picked.length ? P.clips.filter(c => picked.includes(c.id)) : P.clips;
   QD_IDS = clips.map(c => c.id);
-  const resSet = [...new Set(clips.map(c => `${c.width}×${c.height}`))].join(", ");
+  const resSet = [...new Set(clips.map(c => effDims(c).join("×")))].join(", ");
   const fpsSet = [...new Set(clips.map(c => `${c.fps}fps`))].join(", ");
-  $("#qdSummary").textContent = `Sẽ Delog & xuất ${clips.length} video (${picked.length ? "đang tích chọn" : "toàn bộ sự kiện"}) · ${resSet} · ${fpsSet}.`;
+  const nRot = clips.filter(c => (c.user_rot || 0) !== 0).length;
+  const nAf = clips.filter(c => !!c.audio_fill).length;
+  const extra = (nRot ? ` · Xoay ${nRot} clip` : "") + (nAf ? ` · Fill Audio ${nAf} clip` : "");
+  $("#qdSummary").textContent = `Sẽ Delog & xuất ${clips.length} video (${picked.length ? "đang tích chọn" : "toàn bộ sự kiện"}) · ${resSet} · ${fpsSet}${extra}.`;
   const camLines = [...new Set(clips.map(c => {
     const cam = P.cameras[c.cam_key] || {};
     const lut = "clip_lut" in c ? c.clip_lut : (cam.delog ? cam.lut : null);
@@ -291,10 +446,13 @@ function renderClips() {
   $("#clips tbody").innerHTML = P.clips.map(c => {
     const ck = footSel.has(c.id);
     const br = c.bitrate ? ` · ${c.bitrate}M` : "";
+    const [ew, eh] = effDims(c);
+    const rb = c.user_rot ? ` <span class="badge rot" title="Đã xoay ${c.user_rot}°">${rotLabel(c.user_rot)}</span>` : "";
+    const ab = c.audio_fill ? ` <span class="badge afill" title="Fill Audio ${afillLabel(c.audio_fill)}">🔊 ${afillLabel(c.audio_fill)}</span>` : "";
     return `<tr data-id="${c.id}" class="${c.id === selClip ? "sel" : ""} ${ck ? "checked" : ""}">
       <td class="chkcol"><input type="checkbox" class="clip-chk" data-id="${c.id}" ${ck ? "checked" : ""}></td>
       <td>${hms(c.t || c.start)}</td><td title="${c.path}">${c.name}</td><td>${c.camera}</td>
-      <td>${c.width}×${c.height} ${Math.round(c.fps)}p ${c.bit_depth}bit${br}</td><td>${fmtDur(c.duration)}</td>
+      <td>${ew}×${eh} ${Math.round(c.fps)}p ${c.bit_depth}bit${br}${rb}${ab}</td><td>${fmtDur(c.duration)}</td>
       <td><span class="badge ${c.profile.is_log ? "log" : ""}">${c.profile.label}</span></td>
       <td>${st[c.status] || c.status}${c.metrics && c.metrics.shaky_head ? ' <span class="badge log">đầu rung</span>' : ""}</td></tr>`;
   }).join("");
@@ -330,10 +488,16 @@ function showClip(id) {
     pl.dataset.clipId = c.id;
     pl.src = rawUrl;
   }
+  applyPlayerRot(c.user_rot || 0);
+  setPlayerAudioFill(c.audio_fill || "");
+  syncFootToolsUI();
   const n = P.candidates.filter(k => k.clip === id);
-  const spec = `${c.width}×${c.height} · ${c.fps}fps · ${c.bitrate || "?"} Mbps · ${c.bit_depth}bit ${(c.vcodec || "").toUpperCase()}`;
+  const [ew, eh] = effDims(c);
+  const spec = `${ew}×${eh} · ${c.fps}fps · ${c.bitrate || "?"} Mbps · ${c.bit_depth}bit ${(c.vcodec || "").toUpperCase()}`;
+  const rb = c.user_rot ? ` <span class="badge rot">${rotLabel(c.user_rot)}</span>` : "";
+  const ab = c.audio_fill ? ` <span class="badge afill">🔊 Fill ${afillLabel(c.audio_fill)}</span>` : "";
   $("#clipInfo").innerHTML = `<b>${c.name}</b> · ${c.camera} · ${c.profile.label}<br>
-    <span class="badge ok">File gốc</span> ${spec}<span id="clipStreamNote" class="muted"></span><br>${c.path}<br>
+    <span class="badge ok">File gốc</span> ${spec}${rb}${ab}<span id="clipStreamNote" class="muted"></span><br>${c.path}<br>
     ${n.length} khoảnh khắc: ${n.map(k => `<a class="jump" data-t="${k.in}">${k.id}</a>`).join(" ")}`;
   $$(".jump").forEach(a => { a.style.cursor = "pointer"; a.onclick = () => { $("#player").currentTime = +a.dataset.t; $("#player").play(); }; });
   drawChart(c);
@@ -424,8 +588,9 @@ function openLutZoom(id) {
   const own = "clip_lut" in c, lut = own ? (c.clip_lut || "") : ((cam.delog && cam.lut) || "");
   const defT = Math.max(0, Math.min(c.duration * 0.4, c.duration - 0.5));
   LZ = {id, split: 0, t: defT};
+  const [ew, eh] = effDims(c);
   $("#lzName").textContent = c.name;
-  $("#lzMeta").textContent = `${c.camera} · ${c.profile.label} · ${c.width}×${c.height} ${Math.round(c.fps)}p`;
+  $("#lzMeta").textContent = `${c.camera} · ${c.profile.label} · ${ew}×${eh} ${Math.round(c.fps)}p` + (c.user_rot ? ` · ${rotLabel(c.user_rot)}` : "");
   $$("#lzMode a").forEach(a => a.classList.toggle("on", a.dataset.sp === "0"));
   $("#lzTime").max = Math.max(0.1, c.duration - 0.05).toFixed(2);
   $("#lzTime").value = defT.toFixed(2);
@@ -604,7 +769,9 @@ function openPlayer(clip, c, a, b) {
       api(`/api/p/${cur}/run/proxy`, {}).then(poll);
     return;
   }
-  const v = $("#pv"); v.src = F(`proxies/${clip.id}.mp4`) + `?v=${encodeURIComponent(clip.proxy_lut || "")}`;
+  const v = $("#pv");
+  const pvKey = `${clip.proxy_lut || ""}|${clip.proxy_rot || 0}|${clip.proxy_afill || ""}`;
+  v.src = F(`proxies/${clip.id}.mp4`) + `?v=${encodeURIComponent(pvKey)}`;
   TR = {c, clip, dur: clip.duration, a, b};
   $("#pvSave").textContent = c ? "Lưu điểm cắt" : "＋ Thêm đoạn";
   $("#pvReset").style.display = c && c.status !== "manual" ? "" : "none";
@@ -801,11 +968,14 @@ function srcSpecsSummary() {
   const clips = P.clips.filter(c => c.use !== false);
   const src = clips.length ? clips : P.clips;
   if (!src.length) return "Chưa có clip để nhận diện thông số gốc.";
-  const resSet = [...new Set(src.map(c => `${c.width}×${c.height}`))];
+  const resSet = [...new Set(src.map(c => effDims(c).join("×")))];
   const fpsSet = [...new Set(src.map(c => `${c.fps}fps`))];
   const brs = src.map(c => c.bitrate).filter(b => b > 0);
   const brTxt = !brs.length ? "tự tính" : (Math.min(...brs) === Math.max(...brs) ? `${brs[0]} Mbps` : `${Math.min(...brs)}–${Math.max(...brs)} Mbps`);
-  return `Nhận diện từ file gốc (${src.length} clip): ${resSet.join(", ")} · ${fpsSet.join(", ")} · ${brTxt} → H.264 / MP4`;
+  const nRot = src.filter(c => (c.user_rot || 0) !== 0).length;
+  const nAf = src.filter(c => !!c.audio_fill).length;
+  const extra = (nRot ? ` · Đã xoay ${nRot} clip` : "") + (nAf ? ` · Fill Audio ${nAf} clip` : "");
+  return `Nhận diện từ file gốc (${src.length} clip): ${resSet.join(", ")} · ${fpsSet.join(", ")} · ${brTxt} → H.264 / MP4${extra}`;
 }
 function applyAutoSrcUI(on) {
   $("#eAutoSrc").checked = on;
@@ -872,7 +1042,11 @@ $$("#ccMode a").forEach(a => a.onclick = () => {
 });
 async function loadCapcut() {
   const r = await api("/api/capcut/projects"); CC = r.projects;
-  $("#ccWarn").textContent = r.running ? "⚠ CapCut đang mở — đóng hẳn CapCut trước khi tạo hoặc ghi." : "";
+  const hasAf = P && P.clips.some(c => c.use !== false && !!c.audio_fill);
+  const warns = [];
+  if (r.running) warns.push("⚠ CapCut đang mở — đóng hẳn CapCut trước khi tạo hoặc ghi.");
+  if (hasAf) warns.push("ℹ Xoay video được áp tự động vào CapCut. Tính năng Fill Audio áp dụng khi xuất MP4 / Delog / Proxy.");
+  $("#ccWarn").textContent = warns.join(" ");
   const keep = $("#ccProj").value || localStorage.ec_cc;
   $("#ccProj").innerHTML = `<option value="">— chọn project —</option>` + CC.map(p => `<option>${p.name}</option>`).join("");
   if (keep && CC.some(p => p.name === keep)) $("#ccProj").value = keep;

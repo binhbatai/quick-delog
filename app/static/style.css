@@ -53,7 +53,18 @@ tr.checked td{background:var(--clbg)}
 tr.sel td{background:var(--sel)}
 .badge{font-size:11px;border-radius:4px;padding:1px 6px;background:#2a2a31}
 .badge.log{background:#4a1a1e;color:#ffb3b8}.badge.ok{background:#173a22;color:#8fe0a5}
-.viewer video{width:100%;max-height:46vh;background:#000;border-radius:8px;aspect-ratio:16/9;object-fit:contain;display:block}
+.badge.rot{background:#1e3452;color:#93c5fd}.badge.afill{background:#3f2d14;color:#fcd34d}
+.foot-tools{margin:0 0 10px;padding:7px 10px;border-radius:8px;background:var(--panel);border:1px solid var(--line);gap:6px}
+.foot-tools .seg a{padding:4px 10px;font-size:12px}
+.smallbtn{padding:4px 9px;font-size:12px}
+.smallbtn.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.vsep{width:1px;height:20px;background:var(--line);margin:0 4px}
+.player-stage{position:relative;width:100%;aspect-ratio:16/9;max-height:46vh;background:#000;border-radius:8px;overflow:hidden}
+.player-stage video{position:absolute;top:50%;left:50%;width:100%;height:100%;transform:translate(-50%,-50%);max-height:none;background:#000;border-radius:0;aspect-ratio:auto;object-fit:contain;display:block;transition:transform .15s}
+.rot-ctrl{display:flex;align-items:center;gap:8px;margin-top:6px;padding:5px 8px;border-radius:7px;background:var(--panel);border:1px solid var(--line)}
+.rot-ctrl input[type=range]{flex:1;min-width:80px;accent-color:var(--acc2);padding:0;border:none;background:transparent}
+.rot-ctrl #plTime{white-space:nowrap;font-variant-numeric:tabular-nums}
+/* player-stage controls video sizing */
 .legend .lq{color:#57c27a}.legend .ls{color:#e05a5a}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
@@ -231,6 +242,7 @@ html[data-theme=light] header select,html[data-theme=light] header button{backgr
 html[data-theme=light] header select option{color:#000}
 html[data-theme=light] nav a.on i{color:#fff}
 html[data-theme=light] .badge{background:#efe6e7}html[data-theme=light] .badge.log{background:#fbe3e5;color:#a31e28}
+html[data-theme=light] .badge.rot{background:#dbeafe;color:#1d4ed8}html[data-theme=light] .badge.afill{background:#fef3c7;color:#92400e}
 html[data-theme=light] .badge.ok,html[data-theme=light] .tag.pick{background:#dcf3e2;color:#1e6b34}
 html[data-theme=light] .tag.dup{background:#fbf0cc;color:#7a5a00}html[data-theme=light] .tag.reject,html[data-theme=light] .tag.manual{background:#fbe3e5;color:#a31e28}
 html[data-theme=light] .cand .th img,html[data-theme=light] video{background:#000}

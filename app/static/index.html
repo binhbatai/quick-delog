@@ -53,13 +53,37 @@
         <button id="importEmptyBtn" class="primary" style="margin-top:6px">＋ Chọn video từ máy tính</button>
       </div>
       <div id="sources" class="chips"></div>
+      <div id="footTools" class="row foot-tools hide">
+        <span class="small muted"><b>Xoay video</b></span>
+        <button id="rotCCW" class="ghost smallbtn" data-tip="Xoay ngược chiều kim đồng hồ 90° (giữ nguyên file gốc, áp dụng khi xem, tạo proxy, xuất MP4 và CapCut)">↺ -90°</button>
+        <button id="rotCW" class="ghost smallbtn" data-tip="Xoay cùng chiều kim đồng hồ 90° — dùng cho video quay dọc 9:16 bị nằm ngang">↻ +90°</button>
+        <button id="rot180" class="ghost smallbtn" data-tip="Xoay lật ngược 180°">180°</button>
+        <button id="rot0" class="ghost smallbtn" data-tip="Đưa góc xoay về 0° ban đầu">0°</button>
+        <button id="rotLossless" class="ghost smallbtn" data-tip="Xuất nhanh file xoay giữ 100% chất lượng gốc (FFmpeg -c copy, không nén lại, chỉ mất ~1 giây)">💾 Lưu xoay Lossless</button>
+        <span class="vsep"></span>
+        <span class="small muted"><b>🔊 Fill Audio</b></span>
+        <div class="seg" id="afillSeg">
+          <a data-af="" class="on" data-tip="Giữ nguyên âm thanh Stereo gốc của video">Gốc</a>
+          <a data-af="l2r" data-tip="Fill Left → Right: chép kênh Trái sang cả 2 tai Trái + Phải (dùng khi mic chỉ có tiếng bên Trái)">Trái → Phải</a>
+          <a data-af="r2l" data-tip="Fill Right → Left: chép kênh Phải sang cả 2 tai Trái + Phải (dùng khi mic chỉ có tiếng bên Phải)">Phải → Trái</a>
+        </div>
+        <span id="footToolsTarget" class="muted small"></span>
+      </div>
       <div class="split">
         <div class="tablewrap"><table id="clips"><thead><tr>
           <th class="chkcol"><input type="checkbox" id="chkAllClips" data-tip="Tích chọn hoặc bỏ chọn toàn bộ video trong danh sách"></th>
           <th>Giờ quay</th><th>Clip</th><th>Máy</th><th>Định dạng</th><th>Dài</th><th>Gamma</th><th>Trạng thái</th>
         </tr></thead><tbody></tbody></table></div>
         <div class="viewer">
-          <video id="player" controls playsinline></video>
+          <div id="playerStage" class="player-stage">
+            <video id="player" controls playsinline></video>
+          </div>
+          <div id="rotCtrlBar" class="rot-ctrl hide">
+            <button id="plToggle" class="ghost smallbtn" data-tip="Phát / Tạm dừng video đang xem">⏯</button>
+            <input type="range" id="plSeek" min="0" max="10" step="0.05" value="0">
+            <span id="plTime" class="small muted">0:00 / 0:00</span>
+            <button id="plMute" class="ghost smallbtn" data-tip="Bật / Tắt tiếng">🔊</button>
+          </div>
           <div id="clipInfo" class="muted small">Chọn một clip để xem file gốc.</div>
           <canvas id="qchart" width="420" height="80"></canvas>
           <div class="legend small"><span class="lq">chất lượng</span> <span class="ls">rung</span></div>
@@ -412,7 +436,7 @@
     <button id="guideClose" class="ghost">✕</button>
   </div>
   <div class="guide-steps small">
-    <div><b>Bước 1 · Nhập Footage:</b> Kéo thả video thẳng vào cửa sổ app hoặc bấm <b>Import</b>. Tích chọn các clip muốn làm → bấm <b>ADD LUT →</b> (hoặc bấm <b>⚡ Delog nhanh</b> nếu muốn xuất thẳng ngay!).</div>
+    <div><b>Bước 1 · Nhập Footage:</b> Kéo thả video thẳng vào cửa sổ app hoặc bấm <b>Import</b>. Nếu máy quay dọc 9:16 bị nằm ngang, bấm <b>↺ -90° / ↻ +90°</b> (hoặc <b>💾 Lưu xoay Lossless</b> để xuất ngay bản xoay giữ 100% chất lượng gốc); nếu mic chỉ có 1 kênh, chọn <b>🔊 Fill Audio (Trái → Phải / Phải → Trái)</b>. Sau đó tích chọn clip → bấm <b>ADD LUT →</b> hoặc <b>⚡ Delog nhanh</b>!</div>
     <div><b>Bước 2 · Màu &amp; LUT:</b> App tự nhận biết S-Log3, C-Log3, D-Log M, Apple Log và gắn sẵn LUT Rec.709. Nhấp vào ảnh clip để <b>phóng to xem màu</b> (nhấp ra ngoài để đóng). Bấm <b>＋ Thêm LUT</b> hoặc kéo thả file <code>.cube</code> để thêm LUT riêng.</div>
     <div><b>Bước 3 · Chọn cảnh (tùy chọn):</b> Bấm vào từng clip → kéo 2 đầu thanh đỏ (hoặc dùng phím <code>I</code> đặt điểm vào, <code>O</code> đặt điểm ra, <code>Space</code> phát/dừng) → bấm <b>＋ Thêm đoạn</b>.</div>
     <div><b>Bước 4 · Xuất:</b> Mặc định đã tự khớp đúng <b>độ phân giải, FPS, tốc độ bit file gốc (H.264 / MP4)</b>. Chọn <b>Xuất video</b> hoặc sang cột <b>Project CapCut → ＋ Tạo project mới</b> để mở thẳng trong CapCut.</div>

@@ -40,6 +40,8 @@ const EN = {
   "Tạo lại proxy": "Rebuild proxies", "Tick tất cả": "Tick all", "Bỏ tick tất cả": "Untick all",
   "Loại các clip bỏ tick khỏi sự kiện (file gốc không bị xóa)": "Drop unticked clips from the event (original files are kept)",
   "Xóa Video không dùng": "Remove unused videos", "Clear SRC không dùng": "Remove unused videos",
+  "Xoay video": "Rotate video", "💾 Lưu xoay Lossless": "💾 Save Lossless rotation",
+  "🔊 Fill Audio": "🔊 Fill Audio", "Trái → Phải": "Left → Right", "Phải → Trái": "Right → Left",
   "↗ Mở Antigravity": "↗ Open Antigravity", "✓ Đã xuất xong": "✓ Exported", "⏳ Đang chờ xuất…": "⏳ Queued for export…",
   "App tự đọc metadata (XML của Sony, tag của Canon/DJI/Apple…) để nhận ra S-Log3, HLG, C-Log, D-Log… rồi đề xuất LUT ★. LUT lấy từ thư mục LUT của CapCut và thư mục":
     "The app reads metadata (Sony XML, Canon/DJI/Apple tags…) to detect S-Log3, HLG, C-Log, D-Log… and suggests a LUT ★. LUTs come from CapCut's LUT folder and the folder",

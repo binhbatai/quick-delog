@@ -3,7 +3,7 @@
 cho ca CapCut lan MP4."""
 import json, os, subprocess, time
 import numpy as np
-from . import config
+from . import config, color
 
 ASPECTS = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": (1080, 1350)}
 
@@ -97,8 +97,11 @@ def selects_timeline(st):
     for c in kept(st):
         cl = cm[c["clip"]]
         a, b = c.get("in_f", c["in"]), c.get("out_f", c["out"])
+        ew, eh = color.eff_dims(cl)
         items.append({"kind": "video", "cand": c["id"], "path": cl["path"], "src_in": a, "dur": round(b - a, 3),
-                      "width": cl["width"], "height": cl["height"], "duration": cl["duration"],
+                      "width": ew, "height": eh, "raw_width": cl["width"], "raw_height": cl["height"],
+                      "rot": color.norm_rot(cl.get("user_rot")), "audio_fill": color.norm_audio_fill(cl.get("audio_fill")),
+                      "duration": cl["duration"],
                       "fps": cl.get("fps") or 30, "bitrate": clip_bitrate(cl),
                       "lut": camera_lut(st, cl), "volume": 1.0, "audio": "source", "has_audio": cl["has_audio"],
                       "label": c.get("label", "")})
@@ -166,8 +169,11 @@ def recap_timeline(st, plan):
         dur = round(dur, 3)
         if src_audio:
             duck.append((t, dur))
+        ew, eh = color.eff_dims(cl)
         items.append({"kind": "video", "cand": c["id"], "path": cl["path"], "src_in": round(a, 3), "dur": dur,
-                      "width": cl["width"], "height": cl["height"], "duration": cl["duration"],
+                      "width": ew, "height": eh, "raw_width": cl["width"], "raw_height": cl["height"],
+                      "rot": color.norm_rot(cl.get("user_rot")), "audio_fill": color.norm_audio_fill(cl.get("audio_fill")),
+                      "duration": cl["duration"],
                       "fps": cl.get("fps") or 30, "bitrate": clip_bitrate(cl),
                       "lut": camera_lut(st, cl), "volume": config.VOICE_GAIN if src_audio else 0.0,
                       "audio": "source" if src_audio else "music", "has_audio": cl["has_audio"]})

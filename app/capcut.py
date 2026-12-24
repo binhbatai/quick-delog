@@ -5,7 +5,7 @@ Timeline item:
   {"kind":"photo","path","dur","width","height"}
 Text: {"start","dur","text","sub","y"}"""
 import copy, json, os, shutil, subprocess, time, unicodedata, uuid
-from . import config
+from . import config, color
 
 US = 1_000_000
 _SEED = None
@@ -258,13 +258,15 @@ class Builder:
         seg["enable_lut"] = True
 
 
-def _fill_scale(w, h, cw, ch):
-    """CapCut mac dinh 'vua khung' (scale 1). Lap day khung: ti so giua 2 kieu."""
+def _fill_scale(w, h, cw, ch, rot=0):
+    """CapCut mac dinh 'vua khung' (scale 1) truoc khi xoay. Tinh ti so lap day khung sau xoay."""
     if not w or not h:
         return 1.0
     fit = min(cw / w, ch / h)
-    fill = max(cw / w, ch / h)
-    return fill / fit
+    bw, bh = w * fit, h * fit
+    if color.norm_rot(rot) in (90, 270):
+        bw, bh = bh, bw
+    return max(cw / bw, ch / bh)
 
 
 def set_text(m, big, small, size_big=12, size_small=7, color=(1, 1, 1), color2=(1, 1, 1)):
@@ -301,11 +303,15 @@ def build(items, canvas=(1920, 1080), fps=30, texts=(), music=None, music_dur=No
         if it["kind"] == "video":
             seg, out = B.place("frame", t, dur, it.get("src_in", 0.0))
             m = out["videos"][0]
+            rot = color.norm_rot(it.get("rot"))
+            rw = it.get("raw_width") or it.get("width") or cw
+            rh = it.get("raw_height") or it.get("height") or ch
             m.update(path=it["path"].replace("\\", "/"), material_name=os.path.basename(it["path"]),
-                     width=it.get("width") or cw, height=it.get("height") or ch, local_material_id="",
+                     width=rw, height=rh, local_material_id="",
                      type="video", duration=us(it.get("duration") or (it.get("src_in", 0) + dur)))
-            sc = _fill_scale(it.get("width"), it.get("height"), cw, ch)
+            sc = _fill_scale(rw, rh, cw, ch, rot)
             seg["clip"]["scale"] = {"x": sc, "y": sc}
+            seg["clip"]["rotation"] = float(rot)
             vol = it.get("volume", 1.0)
             seg["volume"] = vol; seg["last_nonzero_volume"] = vol if vol > 0 else 1.0
             if it.get("lut"):

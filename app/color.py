@@ -112,30 +112,87 @@ def heuristic_log_check(path, t=2.0):
             "looks_log": bool(contrast < 0.55 and sat < 0.16 and p2 > 0.06)}
 
 
+def norm_rot(rot):
+    """Chuan hoa goc xoay nguoi dung ve 0 / 90 / 180 / 270 do (cung chieu kim dong ho)."""
+    try:
+        r = int(rot or 0) % 360
+    except (TypeError, ValueError):
+        return 0
+    return r if r in (0, 90, 180, 270) else 0
+
+
+def eff_dims(clip):
+    """Kich thuoc hien thi thuc te sau khi ap goc xoay user_rot."""
+    w, h = int(clip.get("width") or 0), int(clip.get("height") or 0)
+    return (h, w) if norm_rot(clip.get("user_rot")) in (90, 270) else (w, h)
+
+
+def ff_rot_filter(rot):
+    """Bo loc xoay video cho ffmpeg (cung chieu kim dong ho)."""
+    r = norm_rot(rot)
+    if r == 90:
+        return "transpose=1"
+    if r == 180:
+        return "transpose=1,transpose=1"
+    if r == 270:
+        return "transpose=2"
+    return ""
+
+
+def norm_audio_fill(mode):
+    """Chuan hoa che do fill audio: '' (goc), 'l2r' (trai -> phai), 'r2l' (phai -> trai)."""
+    return mode if mode in ("l2r", "r2l") else ""
+
+
+def ff_audio_fill_pan(mode):
+    """Bo loc pan fill kenh stereo (dat sau aformat=channel_layouts=stereo)."""
+    m = norm_audio_fill(mode)
+    if m == "l2r":
+        return "pan=stereo|c0=c0|c1=c0"
+    if m == "r2l":
+        return "pan=stereo|c0=c1|c1=c1"
+    return ""
+
+
+def ff_audio_fill_filter(mode):
+    """Chuoi filter audio day du cho -af khi chi co 1 kenh."""
+    p = ff_audio_fill_pan(mode)
+    return f"aformat=channel_layouts=stereo,{p}" if p else ""
+
+
 def ff_lut_filter(lut_path):
     """Chuoi filter lut3d cho ffmpeg (escape duong dan Windows)."""
     p = lut_path.replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
     return f"lut3d=file='{p}':interp=tetrahedral"
 
 
-def thumb(src, lut_path, out_jpg, dur=0, w=480):
-    """Anh nho 1 khung (da ap LUT) cho luoi chon clip."""
+def thumb(src, lut_path, out_jpg, dur=0, w=480, rot=0):
+    """Anh nho 1 khung (da xoay + ap LUT) cho luoi chon clip."""
     t = max(0.0, min(dur * 0.4, dur - 0.5)) if dur else 1.0
-    vf = f"scale={w}:-2" + ("," + ff_lut_filter(lut_path) if lut_path else "")
+    parts = []
+    rf = ff_rot_filter(rot)
+    if rf:
+        parts.append(rf)
+    parts.append(f"scale={w}:{w}:force_original_aspect_ratio=decrease:force_divisible_by=2")
+    if lut_path:
+        parts.append(ff_lut_filter(lut_path))
     subprocess.run([config.FFMPEG, "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", src, "-frames:v", "1",
-                    "-vf", vf, "-q:v", "3", out_jpg], capture_output=True, **config.NO_WIN)
+                    "-vf", ",".join(parts), "-q:v", "3", out_jpg], capture_output=True, **config.NO_WIN)
     return os.path.exists(out_jpg)
 
 
-def look_preview(src, lut_path, out_jpg, t=None, dur=0, split=True, w=640):
-    """Anh xem truoc LUT (ghep doi truoc/sau hoac toan khung sau LUT)."""
+def look_preview(src, lut_path, out_jpg, t=None, dur=0, split=True, w=640, rot=0):
+    """Anh xem truoc LUT (ghep doi truoc/sau hoac toan khung sau LUT, da ap xoay)."""
     t = t if t is not None else max(0.0, min(dur * 0.4, dur - 0.5)) if dur else 1.0
+    rf = ff_rot_filter(rot)
+    sc = f"scale={w}:{w}:force_original_aspect_ratio=decrease:force_divisible_by=2"
+    pre = (rf + "," + sc) if rf else sc
     if lut_path and split:
-        vf = f"scale={w}:-2,split[a][b];[b]{ff_lut_filter(lut_path)}[b2];[a][b2]hstack"
+        vf = f"{pre},split[a][b];[b]{ff_lut_filter(lut_path)}[b2];[a][b2]hstack"
         cmd = [config.FFMPEG, "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", src, "-frames:v", "1",
                "-filter_complex", vf, "-q:v", "2", out_jpg]
     else:
-        vf = f"scale={w}:-2" + ("," + ff_lut_filter(lut_path) if lut_path else "")
+        vf = pre + ("," + ff_lut_filter(lut_path) if lut_path else "")
         cmd = [config.FFMPEG, "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", src, "-frames:v", "1",
                "-vf", vf, "-q:v", "2", out_jpg]
     subprocess.run(cmd, capture_output=True, **config.NO_WIN)

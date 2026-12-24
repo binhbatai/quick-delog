@@ -171,7 +171,8 @@ def do_import(name):
         if first:
             fn = f"look_{abs(hash(k)) % 10**8}.jpg"
             color.look_preview(first["path"], v["lut"] if v["delog"] else None,
-                               project.pdir(name, "looks", fn), dur=first["duration"])
+                               project.pdir(name, "looks", fn), dur=first["duration"],
+                               rot=color.norm_rot(first.get("user_rot")))
             v["preview"] = fn
 
     cams = {k: v for k, v in cams.items() if v["count"]}
@@ -195,14 +196,16 @@ def make_thumbs(name, cam=None, force=False, ids=None):
 
     def one(c):
         out = os.path.join(tdir, c["id"] + ".jpg")
-        # co proxy chua nuong LUT -> doc proxy cho nhanh; khong thi doc file goc
+        # co proxy dung goc xoay -> doc proxy cho nhanh; khong thi doc file goc
         lut = recap.camera_lut(st, c)
-        if c.get("proxy") and os.path.exists(c["proxy"]) and c.get("proxy_lut") is None:
-            color.thumb(c["proxy"], lut, out, c["duration"])
-        elif c.get("proxy") and os.path.exists(c["proxy"]) and c.get("proxy_lut") == lut:
-            color.thumb(c["proxy"], None, out, c["duration"])
+        rot = color.norm_rot(c.get("user_rot"))
+        p_ok = bool(c.get("proxy") and os.path.exists(c["proxy"]) and color.norm_rot(c.get("proxy_rot")) == rot)
+        if p_ok and c.get("proxy_lut") is None:
+            color.thumb(c["proxy"], lut, out, c["duration"], rot=0)
+        elif p_ok and c.get("proxy_lut") == lut:
+            color.thumb(c["proxy"], None, out, c["duration"], rot=0)
         else:
-            color.thumb(c["path"], lut, out, c["duration"])
+            color.thumb(c["path"], lut, out, c["duration"], rot=rot)
     with ThreadPoolExecutor(4) as ex:
         list(ex.map(one, todo))
     if todo:
@@ -217,7 +220,8 @@ def refresh_look(name, key):
     if first:
         fn = f"look_{abs(hash(key)) % 10**8}_{int(time.time())}.jpg"
         color.look_preview(first["path"], v["lut"] if v["delog"] else None,
-                           project.pdir(name, "looks", fn), dur=first["duration"])
+                           project.pdir(name, "looks", fn), dur=first["duration"],
+                           rot=color.norm_rot(first.get("user_rot")))
         project.update(name, lambda s: s["cameras"][key].__setitem__("preview", fn))
     make_thumbs(name, cam=key, force=True)
 
@@ -230,18 +234,22 @@ def do_proxy(name, force=False):
         if c.get("use", True) is False:
             continue  # chi tao proxy cho clip duoc tick
         lut = recap.camera_lut(st, c) if st["settings"].get("proxy_with_lut", True) else None
+        rot = color.norm_rot(c.get("user_rot"))
+        afill = color.norm_audio_fill(c.get("audio_fill"))
         out = project.pdir(name, "proxies", c["id"] + ".mp4")
-        if not force and os.path.exists(out) and c.get("proxy_lut") == lut:
+        if (not force and os.path.exists(out) and c.get("proxy_lut") == lut
+                and color.norm_rot(c.get("proxy_rot")) == rot
+                and color.norm_audio_fill(c.get("proxy_afill")) == afill):
             continue
-        todo.append((c, lut, out))
+        todo.append((c, lut, rot, afill, out))
     log(name, f"Tao proxy {len(todo)} clip (NVENC: {'co' if proxy.nvenc() else 'khong'})")
-    pc = _st(name)["proxy_clips"] = {c["id"]: {"state": "queued", "progress": 0.0} for c, _, _ in todo}
+    pc = _st(name)["proxy_clips"] = {c["id"]: {"state": "queued", "progress": 0.0} for c, _, _, _, _ in todo}
     done = {}
     prog = {}
-    total = sum(c["duration"] for c, _, _ in todo) or 1
+    total = sum(c["duration"] for c, _, _, _, _ in todo) or 1
 
     def one(job):
-        c, lut, out = job
+        c, lut, rot, afill, out = job
         if is_cancelled(name):
             return
         pc[c["id"]] = {"state": "running", "progress": 0.0}
@@ -251,7 +259,7 @@ def do_proxy(name, force=False):
             _st(name)["progress"] = sum(prog.values()) / total
         try:
             proxy.make_proxy(c, out, lut, cb)
-            done[c["id"]] = (out, lut)
+            done[c["id"]] = (out, lut, rot, afill)
             pc[c["id"]] = {"state": "done", "progress": 1.0}
             log(name, f"Proxy: {c['name']}")
         except proxy.JobCancelled:
@@ -268,7 +276,7 @@ def do_proxy(name, force=False):
     def fn(s):
         for c in s["clips"]:
             if c["id"] in done:
-                c["proxy"], c["proxy_lut"] = done[c["id"]]
+                c["proxy"], c["proxy_lut"], c["proxy_rot"], c["proxy_afill"] = done[c["id"]]
                 c["status"] = "proxy"
     project.update(name, fn)
     n, freed, left = proxy.enforce_cap(keep_project=name)
@@ -433,8 +441,11 @@ def do_export_capcut(name, which, cc_project, cc_timeline, create_new=False):
 
 
 def delog_item(st, c):
+    ew, eh = color.eff_dims(c)
     return {"kind": "video", "clip_id": c["id"], "path": c["path"], "src_in": 0.0, "dur": round(c["duration"], 3),
-            "width": c["width"], "height": c["height"], "duration": c["duration"], "fps": c.get("fps") or 30,
+            "width": ew, "height": eh, "raw_width": c["width"], "raw_height": c["height"],
+            "rot": color.norm_rot(c.get("user_rot")), "audio_fill": color.norm_audio_fill(c.get("audio_fill")),
+            "duration": c["duration"], "fps": c.get("fps") or 30,
             "bitrate": recap.clip_bitrate(c),
             "lut": recap.camera_lut(st, c), "volume": 1.0, "audio": "source", "has_audio": c["has_audio"],
             "label": c["name"]}
@@ -458,7 +469,8 @@ def do_export_delog(name, mode="each", outdir=""):
     outdir = outdir.strip() or project.pdir(name, "renders")
     os.makedirs(outdir, exist_ok=True)
     fmt = ex.get("format", "mp4")
-    proxies = {c["path"]: (c["proxy"], bool(c.get("proxy_lut"))) for c in st["clips"] if c.get("proxy")}
+    proxies = {c["path"]: (c["proxy"], bool(c.get("proxy_lut")), color.norm_rot(c.get("proxy_rot")),
+                           color.norm_audio_fill(c.get("proxy_afill"))) for c in st["clips"] if c.get("proxy")}
     wd = project.pdir(name, "renders", "_tmp"); os.makedirs(wd, exist_ok=True)
     nolut = [os.path.basename(i["path"]) for i in items if not i["lut"]]
     if nolut:
@@ -507,7 +519,8 @@ def do_export_mp4(name, which):
     ex = dict(st["export"])
     if which == "recap":
         ex["aspect"] = st["recap"]["aspect"]
-    proxies = {c["path"]: (c["proxy"], bool(c.get("proxy_lut"))) for c in st["clips"] if c.get("proxy")}
+    proxies = {c["path"]: (c["proxy"], bool(c.get("proxy_lut")), color.norm_rot(c.get("proxy_rot")),
+                           color.norm_audio_fill(c.get("proxy_afill"))) for c in st["clips"] if c.get("proxy")}
     stamp = time.strftime("%Y%m%d-%H%M")
     out = project.pdir(name, "renders", f"{st['name']}_{which}_{ex['aspect'].replace(':', 'x')}_{stamp}.{ex.get('format', 'mp4')}")
     wd = project.pdir(name, "renders", "_tmp"); os.makedirs(wd, exist_ok=True)
