@@ -1,4 +1,4 @@
-name: Release Quick Delog (Patch + Windows + macOS)
+name: Release Quick Delog (Windows + macOS Universal + Patch)
 
 on:
   push:
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Phiên bản phát hành (VD: v0.9.1)"
+        description: "Phiên bản phát hành (VD: v0.9.3)"
         required: true
-        default: "v0.9.1"
+        default: "v0.9.3"
       notes:
         description: "Ghi chú cập nhật (tùy chọn)"
         required: false
@@ -19,32 +19,25 @@ permissions:
   contents: write
 
 jobs:
-  build-patch:
+  build-patch-and-mac:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Build quickdelog-patch.zip
-        run: python packaging/make_patch.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: patch
-          path: packaging/dist/quickdelog-patch.zip
-
-  build-mac:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build macOS Apple Silicon (arm64) + Intel (x86_64) DMG
+      - name: Install Pillow
+        run: pip install pillow
+      - name: Build quickdelog-patch.zip & QuickDelog_macOS_Universal.zip
         run: |
-          chmod +x packaging/build_mac.sh
-          bash packaging/build_mac.sh all
+          python packaging/make_patch.py
+          python packaging/make_mac_universal.py
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-dmgs
-          path: packaging/dist/*.dmg
+          name: patch-and-mac
+          path: |
+            packaging/dist/quickdelog-patch.zip
+            packaging/dist/QuickDelog_macOS_Universal.zip
 
   build-win:
     runs-on: windows-latest
@@ -73,8 +66,8 @@ jobs:
           path: packaging/dist/*.exe
 
   publish-release:
-    needs: [build-patch, build-mac, build-win]
-    if: always() && (needs.build-patch.result == 'success' || needs.build-win.result == 'success' || needs.build-mac.result == 'success')
+    needs: [build-patch-and-mac, build-win]
+    if: always() && (needs.build-patch-and-mac.result == 'success' || needs.build-win.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

@@ -19,9 +19,10 @@ USER_LUTS = os.path.join(DATA_DIR, "luts")          # bo them LUT .cube cua ban 
 
 def _find_bin(name):
     exe = name + (".exe" if IS_WIN else "")
-    bundled = os.path.join(ROOT, "ffmpeg", exe)
-    if os.path.exists(bundled):
-        return bundled
+    for d in (os.path.join(ROOT, "ffmpeg"), os.path.join(DATA_DIR, ".runtime", "ffmpeg")):
+        p = os.path.join(d, exe)
+        if os.path.exists(p):
+            return p
     found = shutil.which(name)
     if found:
         return found

@@ -35,6 +35,11 @@ def _match_installer(assets, target):
             return a
         if target == "macos_x86_64" and name.endswith(".dmg") and ("x86_64" in name or "intel" in name or "amd64" in name):
             return a
+    if target in ("macos_arm64", "macos_x86_64"):
+        for a in assets:
+            name = (a.get("name") or "").lower()
+            if name.endswith(".zip") and "macos" in name:
+                return a
     return None
 
 
