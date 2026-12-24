@@ -91,10 +91,23 @@ def quit_app():
 def info():
     return {"app": config.APP_NAME, "version": config.APP_VERSION, "version_label": config.APP_VERSION_LABEL,
             "author": config.APP_AUTHOR, "repo": config.GITHUB_REPO,
-            "nvenc": render.proxymod.nvenc(), "hw": render.proxymod.hw(),
+            "nvenc": render.proxymod.nvenc(), "hw": render.proxymod.hw(), "gpu_name": config.gpu_name(),
             "platform": "macos" if config.IS_MAC else "windows",
             "capcut_luts": config.CAPCUT_LUTS, "user_luts": config.USER_LUTS,
             "projects_dir": config.PROJECTS}
+
+
+@app.post("/api/antigravity/open")
+def open_antigravity():
+    """Mo ung dung Antigravity Desktop tren may (neu co cai)."""
+    app_p = appsettings.antigravity_app()
+    if not app_p:
+        raise HTTPException(404, "Không tìm thấy ứng dụng Antigravity trên máy này.")
+    if config.IS_MAC:
+        subprocess.Popen(["open", "-a", app_p])
+    else:
+        subprocess.Popen([app_p], creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+    return {"ok": True, "path": app_p}
 
 
 @app.get("/api/update/check")

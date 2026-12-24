@@ -39,7 +39,8 @@ const EN = {
   "Delog (áp LUT cho footage log)": "Delog (apply LUT to log footage)", "Nướng LUT vào proxy": "Bake LUT into proxies",
   "Tạo lại proxy": "Rebuild proxies", "Tick tất cả": "Tick all", "Bỏ tick tất cả": "Untick all",
   "Loại các clip bỏ tick khỏi sự kiện (file gốc không bị xóa)": "Drop unticked clips from the event (original files are kept)",
-  "Clear SRC không dùng": "Clear unused SRC",
+  "Xóa Video không dùng": "Remove unused videos", "Clear SRC không dùng": "Remove unused videos",
+  "↗ Mở Antigravity": "↗ Open Antigravity", "✓ Đã xuất xong": "✓ Exported", "⏳ Đang chờ xuất…": "⏳ Queued for export…",
   "App tự đọc metadata (XML của Sony, tag của Canon/DJI/Apple…) để nhận ra S-Log3, HLG, C-Log, D-Log… rồi đề xuất LUT ★. LUT lấy từ thư mục LUT của CapCut và thư mục":
     "The app reads metadata (Sony XML, Canon/DJI/Apple tags…) to detect S-Log3, HLG, C-Log, D-Log… and suggests a LUT ★. LUTs come from CapCut's LUT folder and the folder",
   ". Trong project CapCut, LUT được gắn vào từng clip nên vẫn tắt hoặc đổi được.": ". In CapCut projects the LUT is attached per clip, so you can still switch it off or change it.",

@@ -129,12 +129,44 @@ def hw_accel():
     return "cpu"
 
 
+_GPU_NAME = None
+
+
+def gpu_name():
+    """Ten Card GPU that cua may (VD: 'NVIDIA GeForce RTX 3060', 'Apple M3 Pro') hoac '' neu dung CPU."""
+    global _GPU_NAME
+    if _GPU_NAME is not None:
+        return _GPU_NAME
+    acc = hw_accel()
+    name = ""
+    if acc == "nvenc":
+        try:
+            r = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+                               capture_output=True, text=True, timeout=3, **NO_WIN)
+            if r.returncode == 0 and r.stdout.strip():
+                name = r.stdout.strip().splitlines()[0].strip()
+        except Exception:
+            pass
+        name = name or "NVIDIA NVENC"
+    elif acc == "videotoolbox":
+        try:
+            r = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"],
+                               capture_output=True, text=True, timeout=3)
+            if r.returncode == 0 and r.stdout.strip():
+                name = r.stdout.strip()
+        except Exception:
+            pass
+        name = name or "Apple VideoToolbox"
+    _GPU_NAME = name
+    return _GPU_NAME
+
+
 def nvenc_ok():
     return hw_accel() != "cpu"
 
 
 APP_NAME = "Quick Delog"
-APP_VERSION = "0.9.3"
+APP_VERSION = "0.9.4"
 APP_VERSION_LABEL = "Ver Beta"
 APP_AUTHOR = "Media Thái Bình"
 GITHUB_REPO = "binhbatai/quick-delog"

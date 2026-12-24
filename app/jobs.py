@@ -15,7 +15,8 @@ _plock = threading.Lock()
 
 def _st(name):
     return STATUS.setdefault(name, {"task": "", "progress": 0, "msg": "", "running": False, "error": "", "log": [],
-                                    "proxy_clips": {}, "last_task": "", "last_outputs": [], "cancelled": False})
+                                    "proxy_clips": {}, "export_clips": {}, "export_mode": "", "using_hw": False,
+                                    "last_task": "", "last_outputs": [], "cancelled": False})
 
 
 def _ev(name):
@@ -75,7 +76,9 @@ def submit(name, task, **kw):
     if s["running"]:
         raise RuntimeError(f"Dang chay: {s['task']}")
     _ev(name).clear()
-    s.update(task=task, progress=0, running=True, error="", cancelled=False, last_outputs=[])
+    s.update(task=task, progress=0, running=True, error="", cancelled=False, last_outputs=[],
+             using_hw=(task in ("proxy", "prep", "all", "export_delog", "export_mp4")),
+             export_clips={}, export_mode="")
     _q.put((name, task, kw))
 
 
@@ -111,6 +114,7 @@ def _worker():
                 _PROCS.pop(name, None)
             if task.startswith("export"):
                 _cleanup_tmp(name)
+            s["using_hw"] = False
             s["running"] = False
 
 
@@ -429,7 +433,7 @@ def do_export_capcut(name, which, cc_project, cc_timeline, create_new=False):
 
 
 def delog_item(st, c):
-    return {"kind": "video", "path": c["path"], "src_in": 0.0, "dur": round(c["duration"], 3),
+    return {"kind": "video", "clip_id": c["id"], "path": c["path"], "src_in": 0.0, "dur": round(c["duration"], 3),
             "width": c["width"], "height": c["height"], "duration": c["duration"], "fps": c.get("fps") or 30,
             "bitrate": recap.clip_bitrate(c),
             "lut": recap.camera_lut(st, c), "volume": 1.0, "audio": "source", "has_audio": c["has_audio"],
@@ -461,6 +465,8 @@ def do_export_delog(name, mode="each", outdir=""):
         log(name, f"Luu y: {len(nolut)} clip khong co LUT (xuat nguyen mau): {', '.join(nolut[:5])}")
     outs = []
     if mode == "merge" and len(items) > 1:
+        _st(name)["export_mode"] = "merge"
+        _st(name)["export_clips"] = {}
         first = items[0]
         e = dict(ex, size=render.out_size(first, ex.get("resolution")), fit="pad")
         out = _unique(os.path.join(outdir, f"{st['name']}_delog_gop.{fmt}"))
@@ -468,18 +474,25 @@ def do_export_delog(name, mode="each", outdir=""):
         render.render(tl, e, out, proxies, lambda p: _st(name).__setitem__("progress", p), wd)
         outs.append(out)
     else:
+        _st(name)["export_mode"] = "each"
+        ec = _st(name)["export_clips"] = {i["clip_id"]: {"state": "queued", "progress": 0.0, "out": ""} for i in items}
         total = sum(i["dur"] for i in items) or 1
         done = 0.0
         for i in items:
             if is_cancelled(name):
                 raise proxy.JobCancelled("Đã dừng theo yêu cầu.")
+            cid = i["clip_id"]
+            ec[cid] = {"state": "running", "progress": 0.0, "out": ""}
             e = dict(ex, size=render.out_size(i, ex.get("resolution")), fit="pad")
             stem = os.path.splitext(os.path.basename(i["path"]))[0]
             out = _unique(os.path.join(outdir, f"{stem}_delog.{fmt}"))
             one = {"items": [i], "texts": [], "duck": [], "music": None, "total": i["dur"]}
-            render.render(one, e, out, proxies,
-                          lambda p, d=done, w=i["dur"]: _st(name).__setitem__("progress", (d + p * w) / total), wd)
+            def _prog(p, d=done, w=i["dur"], c=cid):
+                ec[c] = {"state": "running", "progress": round(p, 3), "out": ""}
+                _st(name)["progress"] = (d + p * w) / total
+            render.render(one, e, out, proxies, _prog, wd)
             done += i["dur"]
+            ec[cid] = {"state": "done", "progress": 1.0, "out": out}
             outs.append(out)
             log(name, f"Delog: {out}")
     project.update(name, lambda s: s.setdefault("outputs", []).extend(outs))
@@ -489,6 +502,8 @@ def do_export_delog(name, mode="each", outdir=""):
 
 def do_export_mp4(name, which):
     st, tl = build_tl(name, which)
+    _st(name)["export_mode"] = "merge"
+    _st(name)["export_clips"] = {}
     ex = dict(st["export"])
     if which == "recap":
         ex["aspect"] = st["recap"]["aspect"]

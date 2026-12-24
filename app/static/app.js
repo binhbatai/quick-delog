@@ -1,7 +1,18 @@
 // EventCut UI
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 let P = null, cur = localStorage.ec_proj || "", filt = "keep", which = "delog", selClip = null, playCand = null;
-let footSel = new Set(), LUTS = [], LZ = null, ccMode = "existing", proxyLive = {};
+let footSel = new Set(), LUTS = [], LZ = null, ccMode = "existing", proxyLive = {}, exportLive = {}, exportModeLive = "", HW = {hw: "cpu", gpu_name: ""};
+
+function updateHwBadge(active) {
+  const el = $("#nvenc");
+  if (!el) return;
+  const isGpu = HW.hw && HW.hw !== "cpu";
+  const label = isGpu ? `Card GPU: ${HW.gpu_name || (HW.hw === "videotoolbox" ? "Apple GPU" : "NVENC")}` : "CPU";
+  el.classList.toggle("hw-gpu", isGpu);
+  el.classList.toggle("hw-cpu", !isGpu);
+  el.classList.toggle("hw-active", !!active);
+  el.innerHTML = `<i class="hw-dot"></i><span>${active ? "Đang dùng " : ""}${label}</span>`;
+}
 
 // ---------------- tooltip giai thich ngan khi dua chuot vao tinh nang
 (() => {
@@ -671,6 +682,13 @@ const copy = id => navigator.clipboard.writeText($(id).textContent).then(() =>
   toast(`Đã copy lệnh — dán vào ${S?.claude?.mode === "antigravity" ? "Antigravity" : "Claude Code"}`));
 $("#copySelect").onclick = () => copy("#cmdSelect");
 $("#copyRecap").onclick = () => copy("#cmdRecap");
+const copyAndOpenAgy = async id => {
+  await copy(id);
+  await api("/api/antigravity/open", {});
+  toast("Đã copy lệnh & mở Antigravity — dán (Ctrl+V) vào chat Antigravity rồi bấm Nạp kết quả");
+};
+$("#openAgy1").onclick = () => copyAndOpenAgy("#cmdSelect");
+$("#openAgy2").onclick = () => copyAndOpenAgy("#cmdRecap");
 const loadClaude = async () => {
   const r = await api(`/api/p/${cur}/claude/load`, {});
   toast(r.selection_error ? r.selection_error : `Đã nạp ${r.selection || 0} cảnh từ Claude · recap ${r.recap_items} shot`);
@@ -708,6 +726,63 @@ async function recapPreview() {
 
 // ---------------- 5 xuat
 $$("#which a").forEach(a => a.onclick = () => { which = a.dataset.w; $$("#which a").forEach(x => x.classList.toggle("on", x === a)); whichUI(); });
+function expBadgeHTML(c) {
+  const live = exportLive[c.id];
+  if (!live) return "";
+  if (live.state === "running") {
+    const pct = Math.round((live.progress || 0) * 100);
+    return `<span class="pstate ing"><span>🎬 Đang xuất ${pct}%</span><span class="pbar"><i style="width:${pct}%"></i></span></span>`;
+  }
+  if (live.state === "queued") return `<span class="pstate wait"><span>⏳ Đang chờ xuất…</span></span>`;
+  if (live.state === "done") return `<span class="pstate ok">✓ Đã xuất xong</span>`;
+  if (live.state === "error") return `<span class="pstate err">⚠ Lỗi xuất</span>`;
+  return "";
+}
+function renderExportClips() {
+  const box = $("#exportClips");
+  if (!box || !P) return;
+  const clips = P.clips.filter(c => c.use !== false);
+  const mode = $("[name=dmode]:checked")?.value || "each";
+  const showThumbs = which === "delog" && clips.length > 0 && (clips.length === 1 || mode === "each");
+  box.style.display = showThumbs ? "" : "none";
+  if (!showThumbs) return;
+  box.classList.toggle("single", clips.length === 1);
+  const tv = P.thumb_v || 0;
+  box.innerHTML = clips.map(c => `<div class="ct" data-id="${c.id}" title="${c.name}">
+      <img loading="lazy" src="${F("thumbs/" + c.id + ".jpg")}?v=${tv}" onerror="this.outerHTML='<span class=noimg>${c.name}</span>'">
+      ${expBadgeHTML(c)}
+      <div>${c.name} · ${fmtDur(c.duration)}</div></div>`).join("");
+}
+function updateExportOverlays(s) {
+  if (!P) return;
+  const isExp = s && s.running && (s.task === "export_delog" || s.task === "export_mp4");
+  const mode = $("[name=dmode]:checked")?.value || "each";
+  const clips = P.clips.filter(c => c.use !== false);
+  const useThumbBar = (exportModeLive === "each") || (which === "delog" && (clips.length === 1 || mode === "each") && exportModeLive !== "merge");
+  $$("#exportClips .ct").forEach(el => {
+    const c = P.clips.find(x => x.id === el.dataset.id);
+    if (!c) return;
+    const old = el.querySelector(".pstate");
+    const html = expBadgeHTML(c);
+    if (old) {
+      if (html) old.outerHTML = html;
+      else old.remove();
+    } else if (html) {
+      el.insertAdjacentHTML("beforeend", html);
+    }
+  });
+  const mb = $("#mergeRenderBar");
+  if (mb) {
+    const showMerge = isExp && !useThumbBar;
+    mb.classList.toggle("hide", !showMerge);
+    if (showMerge) {
+      const pct = Math.round((s.progress || 0) * 100);
+      $("#mergeProgTxt").textContent = s.task === "export_delog" ? "🎬 Đang gom & xuất video…" : "🎬 Đang xuất video…";
+      $("#mergeProgPct").textContent = pct + "%";
+      $("#mergeProgFill").style.width = pct + "%";
+    }
+  }
+}
 function whichUI() {
   const d = which === "delog";
   $("#delogOpts").style.display = d ? "" : "none";
@@ -716,7 +791,9 @@ function whichUI() {
   const n = P.clips.filter(c => c.use !== false).length;
   $("#delogN").textContent = ` · ${n} clip được tick ở mục Màu & LUT` + (n === 1 ? " → xuất 1 video" : "");
   $$("[name=dmode]").forEach(r => r.disabled = n <= 1);
+  renderExportClips();
 }
+$$("[name=dmode]").forEach(r => r.onchange = renderExportClips);
 $("#pickOut").onclick = async () => { const r = await api("/api/pick-folder", {}); if (r.path) { $("#dOut").value = r.path; localStorage.ec_out = r.path; } };
 $("#dOut").onchange = () => localStorage.ec_out = $("#dOut").value;
 function srcSpecsSummary() {
@@ -854,6 +931,8 @@ function applySettings() {
   $("#runSelect").textContent = `✦ Chạy ${ai} chọn cảnh`;
   $("#rBoxTitle").textContent = `${ai} viết kịch bản recap`;
   $("#runRecap").textContent = `✦ Chạy ${ai} viết kịch bản`;
+  const showOpenAgy = m === "antigravity" && !!S.antigravity_app && !isAuto;
+  $$(".agy-only").forEach(el => el.classList.toggle("hide", !showOpenAgy));
   if (window.setLang) setLang(S.lang);
 }
 function renderSettings() {
@@ -1008,7 +1087,11 @@ async function poll() {
     finalStatus = s;
     if (s.running && s.task) sawTask = s.task;
     proxyLive = s.running ? (s.proxy_clips || {}) : {};
+    exportLive = (s.running && s.task === "export_delog") ? (s.export_clips || {}) : (s.last_task === "export_delog" ? (s.export_clips || {}) : {});
+    exportModeLive = s.export_mode || "";
+    updateHwBadge(!!(s.running && s.using_hw));
     updateProxyOverlays();
+    updateExportOverlays(s);
     $("#jobTask").textContent = s.running ? `⏳ ${s.task}` : s.error ? "⚠ lỗi" : "";
     $("#jobBar").style.width = Math.round((s.running ? s.progress : 0) * 100) + "%";
     $("#btnCancelJob").classList.toggle("hide", !s.running);
@@ -1016,9 +1099,16 @@ async function poll() {
     $("#jobMsg").textContent = s.error || s.msg;
     $("#log").textContent = s.log.join("\n");
     if (!s.running) break;
-    await new Promise(r => setTimeout(r, 800));
+    await new Promise(r => setTimeout(r, 600));
   }
-  polling = false; proxyLive = {}; await load();
+  polling = false; proxyLive = {}; updateHwBadge(false); await load();
+  if (finalStatus && finalStatus.last_task === "export_delog" && !finalStatus.error && !finalStatus.cancelled) {
+    exportLive = finalStatus.export_clips || {};
+    updateExportOverlays(finalStatus);
+  } else {
+    exportLive = {};
+    $("#mergeRenderBar")?.classList.add("hide");
+  }
   if (finalStatus && !finalStatus.error && !finalStatus.cancelled) {
     if (sawTask === "proxy" || sawTask === "prep" || sawTask === "all") {
       const nDone = Object.values(finalStatus.proxy_clips || {}).filter(x => x.state === "done").length;
@@ -1047,7 +1137,8 @@ function toast(m) { $("#jobMsg").textContent = m; }
 (async () => {
   S = await api("/api/settings"); applySettings(); renderSettings();
   const i = await api("/api/info");
-  $("#nvenc").textContent = i.hw === "videotoolbox" ? "Apple GPU ✓" : i.nvenc ? "GPU NVENC ✓" : "CPU encode";
+  HW = {hw: i.hw || (i.nvenc ? "nvenc" : "cpu"), gpu_name: i.gpu_name || ""};
+  updateHwBadge(false);
   $("#aboutVer").textContent = `${i.app} · v${i.version} (${i.version_label || "Beta"}) · ${i.author}`;
   await loadProjects(); if (cur) poll();
 })();

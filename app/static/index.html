@@ -16,7 +16,7 @@
   <button id="newProj" class="ghost" data-tip="Tạo một dự án sự kiện mới để quản lý video riêng biệt">+ Sự kiện mới</button>
   <div class="spacer"></div>
   <button id="btnGuide" class="ghost" data-tip="Mở hướng dẫn sử dụng nhanh cho người mới (các bước & phím tắt)">? Hướng dẫn</button>
-  <span id="nvenc" class="pill" data-tip="Trạng thái tăng tốc phần cứng bằng GPU khi tạo proxy và xuất video"></span>
+  <span id="nvenc" class="pill hw-pill" data-tip="Trạng thái bộ xử lý hình ảnh (Card GPU hoặc CPU) — sẽ phát sáng khi đang tạo proxy hoặc xuất video"></span>
 </header>
 
 <div class="layout">
@@ -82,7 +82,7 @@
         <button id="useAll" class="ghost" data-tip="Chọn tất cả video để đưa sang bước Chọn cảnh và Xuất">Tick tất cả</button>
         <button id="useNone" class="ghost" data-tip="Bỏ chọn toàn bộ video">Bỏ tick tất cả</button>
         <div class="spacer"></div>
-        <button id="clearUnused" class="danger" data-tip="Loại các clip đang bỏ tick khỏi dự án (file gốc trên ổ đĩa vẫn giữ nguyên)">Clear SRC không dùng</button>
+        <button id="clearUnused" class="danger" data-tip="Loại các clip đang bỏ tick khỏi dự án (file gốc trên ổ đĩa vẫn giữ nguyên)">Xóa Video không dùng</button>
         <button id="colorToExport" class="ghost" data-tip="Bỏ qua bước cắt cảnh, chuyển thẳng sang Bước 5 (Xuất nguyên clip đã khử màu)">Sang Xuất ngay →</button>
         <button id="toSelect" class="primary" data-tip="Tự tạo proxy còn thiếu cho các clip đã chọn rồi chuyển sang bước 3 (Chọn cảnh)">Đưa clip đã tick sang Chọn cảnh →</button>
       </div>
@@ -130,6 +130,7 @@
             <div class="muted small cl-hint-run" id="cHintRun">App gửi ảnh tổng hợp + chỉ số cho Claude, Claude chọn cảnh đẹp nhất và gắn nhãn; kết quả tự nạp.</div></div>
           <code id="cmdSelect" class="cmd cl-copy"></code>
           <button id="copySelect" class="ghost cl-copy">Copy lệnh</button>
+          <button id="openAgy1" class="ghost cl-copy agy-only hide" data-tip="Copy sẵn lệnh và mở ứng dụng Antigravity để bạn dán (Ctrl+V) ngay">↗ Mở Antigravity</button>
           <button id="loadClaude" class="cl-copy">Nạp kết quả AI</button>
           <button id="runSelect" class="primary cl-run">✦ Chạy AI chọn cảnh</button>
         </div>
@@ -169,6 +170,7 @@
             Không có kịch bản này thì app tự dựng theo điểm chất lượng.</div></div>
         <code id="cmdRecap" class="cmd cl-copy"></code>
         <button id="copyRecap" class="ghost cl-copy">Copy lệnh</button>
+        <button id="openAgy2" class="ghost cl-copy agy-only hide" data-tip="Copy sẵn lệnh và mở ứng dụng Antigravity để bạn dán (Ctrl+V) ngay">↗ Mở Antigravity</button>
         <button id="loadClaude2" class="cl-copy">Nạp kết quả AI</button>
         <button id="runRecap" class="primary cl-run">✦ Chạy AI viết kịch bản</button>
       </div>
@@ -208,7 +210,12 @@
             <label class="col" data-tip="Chọn nơi lưu video sau khi xuất xong">Thư mục xuất <span class="pick"><input id="dOut" placeholder="mặc định: thư mục renders của sự kiện">
               <button class="ghost" id="pickOut" data-tip="Mở cửa sổ chọn thư mục lưu file xuất">…</button></span></label>
           </div>
+          <div id="exportClips" class="exp-clips"></div>
           <button id="mp4" class="primary" data-tip="Bắt đầu xuất video theo các thông số đã chọn">Xuất video</button>
+          <div id="mergeRenderBar" class="merge-prog hide">
+            <div class="row"><b id="mergeProgTxt" class="small">Đang gom &amp; xuất video…</b><span id="mergeProgPct" class="small muted">0%</span></div>
+            <div class="mbar"><i id="mergeProgFill"></i></div>
+          </div>
           <div id="exportDoneBanner" class="proxy-banner hide" style="margin-top:10px"></div>
           <div id="outputs" class="small"></div>
         </div>
