@@ -44,7 +44,7 @@ INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
   <key>CFBundleName</key><string>Quick Delog</string>
   <key>CFBundleDisplayName</key><string>Quick Delog</string>
   <key>CFBundleIdentifier</key><string>com.mediathaibinh.quickdelog</string>
-  <key>CFBundleVersion</key><string>0.9.3</string>
+  <key>CFBundleVersion</key><string>0.9.4</string>
   <key>CFBundleShortVersionString</key><string>Ver Beta (Universal)</string>
   <key>CFBundleExecutable</key><string>QuickDelog</string>
   <key>CFBundlePackageType</key><string>APPL</string>

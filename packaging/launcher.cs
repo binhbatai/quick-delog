@@ -10,7 +10,7 @@ using System.Reflection;
 [assembly: AssemblyTitle("Quick Delog")]
 [assembly: AssemblyProduct("Quick Delog")]
 [assembly: AssemblyCompany("Media Thai Binh")]
-[assembly: AssemblyFileVersion("0.9.0.0")]
+[assembly: AssemblyFileVersion("0.9.4.0")]
 [assembly: AssemblyInformationalVersion("Ver Beta")]
 
 static class Launcher {
